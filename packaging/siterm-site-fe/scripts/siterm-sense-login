@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Log in to SENSE-O and keep the tokens, encrypted, in the SiteRM DB for SenseOMonitor."""
+
+import argparse
+import sys
+from urllib.parse import urlparse
+
+import httpx
+from SiteRMLibs.CustomExceptions import IssuesWithAuth
+from SiteRMLibs.DBBackend import dbinterface
+from SiteRMLibs.SenseOClient import (
+    DEFAULT_API_URL,
+    DEFAULT_CLIENT_ID,
+    HTTP_TIMEOUT,
+    SenseOClient,
+    describeLogins,
+    issuerFor,
+    login,
+)
+
+
+def cmdLogin(dbI, args):
+    """Run the device login and store the tokens."""
+    with httpx.Client(timeout=HTTP_TIMEOUT) as http:
+        orchestrator = login(dbI, http, args.api_url, args.issuer or issuerFor(args.api_url), args.client_id)
+    print(f"Logged in to {orchestrator}. SenseOMonitor uses this login from its next run.")
+    return 0
+
+
+def cmdStatus(dbI, _args):
+    """Print the stored logins, without tokens."""
+    print("\n".join(describeLogins(dbI)) or "No SENSE-O logins stored.")
+    return 0
+
+
+def cmdLogout(dbI, args):
+    """Revoke the stored refresh token and delete the login."""
+    rows = dbI.get("senseotokens", search=[["orchestrator", args.orchestrator]])
+    if not rows:
+        print(f"No SENSE-O login stored for {args.orchestrator}.", file=sys.stderr)
+        return 1
+    with httpx.Client(timeout=HTTP_TIMEOUT) as http:
+        try:
+            SenseOClient(dbI, rows[0], http).revoke()
+        except (IssuesWithAuth, httpx.HTTPError) as ex:
+            print(f"WARNING: could not revoke the refresh token ({ex}). Deleting the login anyway.", file=sys.stderr)
+    dbI.delete("senseotokens", [["id", rows[0]["id"]]])
+    print(f"Logged out of {args.orchestrator}.")
+    return 0
+
+
+def main():
+    """Parse the command line and run one command."""
+    parser = argparse.ArgumentParser(description="Manage the SENSE-O logins SenseOMonitor uses. Tokens are stored encrypted in the SiteRM DB.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    pLogin = sub.add_parser("login", help="log in with the Keycloak device flow; approve the printed code in a browser")
+    pLogin.add_argument("--api-url", default=DEFAULT_API_URL, help="SENSE-O REST API URL (default: %(default)s)")
+    pLogin.add_argument("--issuer", help="Keycloak realm URL (default: https://<api host>:8543/realms/StackV)")
+    pLogin.add_argument("--client-id", default=DEFAULT_CLIENT_ID, help="Keycloak client ID (default: %(default)s)")
+    sub.add_parser("status", help="show the stored logins, without tokens")
+    pLogout = sub.add_parser("logout", help="revoke and delete a stored login")
+    pLogout.add_argument("--orchestrator", default=urlparse(DEFAULT_API_URL).hostname, help="orchestrator host as shown by status (default: %(default)s)")
+    args = parser.parse_args()
+    commands = {"login": cmdLogin, "status": cmdStatus, "logout": cmdLogout}
+    try:
+        return commands[args.cmd](dbinterface(), args)
+    except (IssuesWithAuth, ValueError, httpx.HTTPError) as ex:
+        print(f"ERROR: {ex}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("Interrupted.", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

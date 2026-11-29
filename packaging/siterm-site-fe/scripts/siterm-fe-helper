@@ -3,7 +3,9 @@
 import pprint
 import sys
 
+import httpx
 from SiteFE.PolicyService.stateMachine import StateMachine
+from SiteRMLibs.CustomExceptions import IssuesWithAuth
 from SiteRMLibs.GitConfig import getGitConfig
 from SiteRMLibs.MainUtilities import (
     getActiveDeltas,
@@ -12,6 +14,14 @@ from SiteRMLibs.MainUtilities import (
     getUTCnow,
     getVal,
     getSiteNameFromConfig
+)
+from SiteRMLibs.SenseOClient import (
+    DEFAULT_API_URL,
+    DEFAULT_CLIENT_ID,
+    HTTP_TIMEOUT,
+    describeLogins,
+    issuerFor,
+    login,
 )
 
 class Helper:
@@ -26,6 +36,8 @@ class Helper:
                 "change-delta": {"desc": "Change Delta State", "call": self.changedeltastate},
                 "cancel-resource": {"desc": "Cancel resource in SiteRM.", "call": self.cancelresource},
                 "cancel-all": {"desc": "Cancel all active resources in SiteRM.", "call": self.cancelall},
+                "sense-login": {"desc": "Log in to SENSE-O for SenseOMonitor (approve the printed code in a browser).", "call": self.senselogin},
+                "print-senseo": {"desc": "Print stored SENSE-O logins and the latest SenseOMonitor results.", "call": self.printsenseo},
                 "exit": {"desc": "Exit helper script.", "call": self.exithelper}
             }
         self.config = getGitConfig()
@@ -173,6 +185,30 @@ class Helper:
                 for key in activeDeltas["output"][act].keys():
                     print(f"Canceling resource {key}")
                     self._cancelConfirmed(key)
+
+    def senselogin(self):
+        """Log in to SENSE-O and store the tokens for SenseOMonitor"""
+        try:
+            apiurl = self._getInput(f"SENSE-O API URL (empty for {DEFAULT_API_URL}): ") or DEFAULT_API_URL
+            issuer = self._getInput(f"Keycloak realm URL (empty for {issuerFor(apiurl)}): ") or issuerFor(apiurl)
+            with httpx.Client(timeout=HTTP_TIMEOUT) as http:
+                orchestrator = login(self.dbI, http, apiurl, issuer, DEFAULT_CLIENT_ID)
+            print(f"Logged in to {orchestrator}. SenseOMonitor uses this login from its next run.")
+        except (IssuesWithAuth, ValueError, httpx.HTTPError) as ex:
+            print(f"SENSE-O login failed: {ex}")
+
+    def printsenseo(self):
+        """Print stored SENSE-O logins (no tokens) and the latest SenseOMonitor results"""
+        print("=" * 50)
+        print("\n".join(describeLogins(self.dbI)) or "No SENSE-O logins stored. Use sense-login to add one.")
+        for row in self.dbI.get("senseomonitor", orderby=["orchestrator", "asc"]):
+            content = row["content"] if isinstance(row["content"], dict) else {}
+            print("-" * 50)
+            print(f"{row['orchestrator']} {row['checktype']} {row['checkkey']}: {row['status']} {content.get('error', '')}".rstrip())
+            for msg, _code in content.get("warnings", []):
+                print(f"   {msg}")
+            if content.get("manifest"):
+                pprint.pprint(content["manifest"])
 
     def printhelp(self):
         """Print Help and all available commands, descriptions"""

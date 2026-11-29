@@ -27,6 +27,7 @@ SCRIPTS = [
     "packaging/siterm-site-fe/scripts/siterm-usertool",
     "packaging/siterm-site-fe/scripts/SwitchWorker",
     "packaging/siterm-site-fe/scripts/DBCleaner-service",
+    "packaging/siterm-site-fe/scripts/siterm-sense-login",
 ]
 for sectionName in [
     "LookUpService",
@@ -35,6 +36,7 @@ for sectionName in [
     "DBWorker",
     "PolicyService",
     "Validator",
+    "SenseOMonitor",
 ]:
     SCRIPTS.append(f"packaging/siterm-site-fe/scripts/{sectionName}-update")
 

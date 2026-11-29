@@ -27,6 +27,7 @@ setup(
     scripts=[
         "packaging/siterm-site-agent/scripts/sitermagent-update",
         "packaging/siterm-site-agent/scripts/siterm-ruler",
+        "packaging/siterm-qos/siterm-qos",
         "packaging/siterm-site-agent/scripts/siterm-agent-cleaner",
         "packaging/general/siterm-log-archiver",
         "packaging/general/Config-Fetcher",

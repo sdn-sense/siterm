@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+# pylint: disable=line-too-long, too-many-arguments, too-many-positional-arguments, too-many-locals, too-few-public-methods
+"""
+QoS-only service: shapes SENSE Layer 3 traffic in the network namespace it runs in (e.g. an XRootD pod on Multus).
+Needs only Python 3.9+, ip, tc, openssl and NET_ADMIN. It does not use the SiteRM packages.
+Documentation: https://sdn-sense.dev/optional-install/siterm-qos/
+
+Authors:
+  Justas Balcas jbalcas (at) es (dot) net
+
+Date: 2026/11/25
+"""
+
+import argparse
+import base64
+import http.client
+import ipaddress
+import json
+import logging
+import os
+import shutil
+import ssl
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+HANDLE = "5e5e:"  # Root qdisc handle. Anything else on the interface is not ours and stays untouched.
+DEFAULT_CLASS = "ffff"
+HTB_PARAMS = "quantum 200000 burst 300000 cburst 300000"  # Same tuning as the Agent qos_params
+UNITS = {"bps": 1e-6, "kbps": 1e-3, "mbps": 1, "gbps": 1000}
+# Position is the HTB priority. Only guaranteedCapped (and an unknown class) is limited to its rate.
+CLASSES = ["guaranteedCapped", "softCapped", "bestEffort"]
+
+CONFIG = "/etc/siterm-qos.conf"
+
+log = logging.getLogger("siterm-qos")
+
+
+def run(cmd, stdin=None):
+    """Run a command and return stdout; raise RuntimeError with stderr if it fails."""
+    proc = subprocess.run(cmd, input=stdin, capture_output=True, timeout=30, check=False)
+    if proc.returncode:
+        raise RuntimeError(f"{' '.join(cmd)} failed: {proc.stderr.decode(errors='replace').strip()}")
+    return proc.stdout
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects, so the token is never sent to another host."""
+
+    def redirect_request(self, *_args, **_kwargs):
+        """Turn any redirect into an HTTP error."""
+        return None
+
+
+class Frontend:
+    """Read-only SiteRM Frontend client with the same certificate login as the Agent."""
+
+    def __init__(self, url, sitename, cert, key, capath=None):
+        self.url, self.sitename, self.cert, self.key = url.rstrip("/"), sitename, cert, key
+        self.token, self.expires = None, 0
+        context = ssl.create_default_context()
+        if capath and os.path.isdir(capath):
+            context.load_verify_locations(capath=capath)
+        self.opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context), NoRedirect())
+
+    def _call(self, url, data=None, headers=None):
+        """Call the Frontend host over https and return parsed JSON."""
+        parsed = urllib.parse.urlparse(url)
+        if parsed.scheme != "https" or parsed.hostname != urllib.parse.urlparse(self.url).hostname:
+            raise RuntimeError(f"Refusing to call {parsed.scheme}://{parsed.netloc}: not the configured Frontend")
+        headers = {"Accept": "application/json", "Content-Type": "application/json", "User-Agent": "siterm-qos", **(headers or {})}
+        body = json.dumps(data).encode() if data is not None else None
+        with self.opener.open(urllib.request.Request(url, data=body, headers=headers), timeout=60) as resp:
+            return json.loads(resp.read())
+
+    def _sign(self, challenge):
+        """Sign the login challenge: RSA-PSS, or ECDSA when the key is not RSA."""
+        base = ["openssl", "dgst", "-sha256", "-sign", self.key]
+        try:
+            return run(base + ["-sigopt", "rsa_padding_mode:pss", "-sigopt", "rsa_pss_saltlen:max"], challenge)
+        except RuntimeError:
+            return run(base, challenge)
+
+    def _login(self):
+        """Get a new access token with the host certificate."""
+        with open(self.cert, "r", encoding="utf-8") as fd:
+            cert = fd.read()
+        endpoint = self._call(f"{self.url}/.well-known/openid-configuration")["token_endpoint"]
+        challenge = self._call(endpoint, {"certificate": cert})
+        signature = base64.b64encode(self._sign(base64.b64decode(challenge["challenge"]))).decode()
+        token = self._call(challenge["ref_url"], {"signature": signature})
+        self.token, self.expires = token["access_token"], time.time() + int(token["expires_in"])
+
+    def get(self, name):
+        """Return /api/<site>/frontend/<name>."""
+        if not self.token or time.time() > self.expires - 120:
+            self._login()
+        try:
+            return self._call(f"{self.url}/api/{urllib.parse.quote(self.sitename)}/frontend/{name}", headers={"Authorization": f"Bearer {self.token}"})
+        except urllib.error.HTTPError as ex:
+            if ex.code == 401:
+                self.token = None
+            raise
+
+
+def getPrefixes(route, direction, family):
+    """Return networks of one route direction. The Frontend stores a list; older releases stored a string."""
+    value = route.get(direction, {}).get(f"{family}-prefix-list", {}).get("value") or []
+    out = []
+    for item in value if isinstance(value, list) else str(value).split(","):
+        try:
+            out.append(ipaddress.ip_network(str(item).strip(), strict=False))
+        except ValueError:
+            log.warning("Ignoring invalid prefix %r", item)
+    return out
+
+
+def getPaths(deltas, now):
+    """Return running Layer 3 paths as (sources, destinations, rate in mbps, class)."""
+    paths = []
+    for switches in (deltas.get("output") or {}).get("rst", {}).values():
+        for families in switches.values():
+            for family in ("ipv4", "ipv6"):
+                entry = families.get(family, {}) if isinstance(families, dict) else {}
+                service = entry.get("hasService")
+                if not service:
+                    continue
+                times = entry.get("_params", {}).get("existsDuring", {})
+                if not int(times.get("start", 0)) <= now <= int(times.get("end", 2147483647)):
+                    continue
+                if service.get("unit") not in UNITS:
+                    log.warning("Ignoring path with unknown rate unit %r", service.get("unit"))
+                    continue
+                rate = float(service.get("reservableCapacity", 0)) * UNITS[service["unit"]]
+                for route in entry.get("hasRoute", {}).values():
+                    src, dst = getPrefixes(route, "routeFrom", family), getPrefixes(route, "routeTo", family)
+                    if rate > 0 and src and dst:
+                        paths.append((src, dst, rate, service.get("type")))
+    return paths
+
+
+def getInterfaces(only):
+    """Return {interface: [addresses]} without link-local ones. Hardware interfaces count only when they are named."""
+    out = {}
+    for link in json.loads(run(["ip", "-j", "addr"])):
+        name = link.get("ifname")
+        if not name or name == "lo" or (only and name not in only):
+            continue
+        if not only and os.path.exists(f"/sys/class/net/{name}/device"):
+            continue
+        addresses = [ipaddress.ip_address(addr["local"]) for addr in link.get("addr_info", []) if "local" in addr and addr.get("scope") != "link"]
+        if addresses:
+            out[name] = addresses
+    return out
+
+
+def getCapacity(dev, configured):
+    """Return the interface capacity in mbps."""
+    if configured:
+        return configured
+    try:
+        with open(f"/sys/class/net/{dev}/speed", "r", encoding="utf-8") as fd:
+            speed = int(fd.read())
+    except (OSError, ValueError):
+        speed = -1
+    if speed <= 0:
+        log.warning("Speed of %s is unknown, using 10000 mbps. Set --capacity.", dev)
+        return 10000
+    return speed
+
+
+def getTotal(src, totals, configured, capacity):
+    """Return the capacity of all senders behind the source range, never below our own."""
+    if configured:
+        return max(configured, capacity)
+    for prefix, total in totals.items():
+        try:
+            network = ipaddress.ip_network(prefix, strict=False)
+        except ValueError:
+            continue
+        if any(network.version == item.version and network.overlaps(item) for item in src):
+            return max(int(total), capacity)
+    log.warning("No Agent lists %s under qos.interfaces and --total is not set. Using the full requested rate.", ", ".join(map(str, src)))
+    return capacity
+
+
+def getRules(addresses, paths, totals, capacity, reserve, total=0):
+    """Return [(destination, commit, ceil, priority)] for the addresses of one interface."""
+    wanted = {}
+    for src, dst, rate, cls in paths:
+        if not any(addr in network for addr in addresses for network in src):
+            continue
+        share = rate * capacity / getTotal(src, totals, total, capacity)
+        priority = CLASSES.index(cls) if cls in CLASSES else 0
+        for network in dst:
+            oldRate, oldPriority = wanted.get(network, (0, 0))
+            wanted[network] = (oldRate + share, max(oldPriority, priority))
+    committed = sum(rate for rate, _ in wanted.values())
+    scale = min(1, (capacity - reserve) / committed) if committed else 1
+    if scale < 1:
+        log.warning("Requests need %d mbps but only %d mbps are available, scaling all of them down", committed, capacity - reserve)
+    rules = []
+    # u32 takes the first match, so the most specific prefix goes first
+    for network, (rate, priority) in sorted(wanted.items(), key=lambda item: (item[0].version, -item[0].prefixlen, int(item[0].network_address))):
+        commit = max(int(rate * scale), 1)
+        rules.append((network, commit, capacity if priority else commit, priority))
+    return rules
+
+
+def getBatch(dev, rules, capacity, reserve):
+    """Return tc batch lines for one interface."""
+    if not rules:
+        return []
+    lines = [
+        f"qdisc add dev {dev} root handle {HANDLE} htb default {DEFAULT_CLASS}",
+        f"class add dev {dev} parent {HANDLE} classid {HANDLE}1 htb rate {capacity}mbit ceil {capacity}mbit {HTB_PARAMS}",
+        f"class add dev {dev} parent {HANDLE}1 classid {HANDLE}{DEFAULT_CLASS} htb rate {reserve}mbit ceil {capacity}mbit prio 2 {HTB_PARAMS}",
+    ]
+    for index, (network, commit, ceil, priority) in enumerate(rules, start=16):
+        protocol, match, pref = ("ipv6", "ip6", 1) if network.version == 6 else ("ip", "ip", 2)
+        lines.append(f"class add dev {dev} parent {HANDLE}1 classid {HANDLE}{index:x} htb rate {commit}mbit ceil {ceil}mbit prio {priority} {HTB_PARAMS}")
+        lines.append(f"filter add dev {dev} parent {HANDLE} protocol {protocol} prio {pref} u32 match {match} dst {network} flowid {HANDLE}{index:x}")
+    return lines
+
+
+def getRootHandle(dev):
+    """Return the root qdisc handle; 0: is the kernel default."""
+    for qdisc in json.loads(run(["tc", "-j", "qdisc", "show", "dev", dev]) or b"[]"):
+        if qdisc.get("root"):
+            return qdisc.get("handle", "0:")
+    return "0:"
+
+
+def applyBatch(dev, lines, applied):
+    """Make the interface match the batch lines; an empty list removes our rules."""
+    handle = getRootHandle(dev)
+    if handle not in ("0:", HANDLE):
+        if lines:
+            raise RuntimeError(f"already has a root qdisc with handle {handle} that is not ours, leaving it alone")
+        return
+    if handle == HANDLE and lines and applied.get(dev) == lines:
+        return
+    # Delete and add in one batch, so the interface is without limits for as short as possible
+    batch = [f"qdisc del dev {dev} root"] * (handle == HANDLE) + lines
+    if not batch:
+        return
+    applied.pop(dev, None)
+    try:
+        run(["tc", "-batch", "-"], ("\n".join(batch) + "\n").encode())
+    except RuntimeError:
+        # Half of the rules is worse than none: the interface goes back to the kernel default
+        if getRootHandle(dev) == HANDLE:
+            run(["tc", "qdisc", "del", "dev", dev, "root"])
+        raise
+    if not lines:
+        log.info("%s: rules removed", dev)
+        return
+    applied[dev] = lines
+    log.info("%s: rules applied\n  %s", dev, "\n  ".join(lines))
+
+
+class Service:
+    """Compare the running requests with the interfaces and apply the result."""
+
+    def __init__(self, args, frontend):
+        self.args, self.frontend = args, frontend
+        self.deltas, self.totals, self.applied = None, {}, {}
+
+    def refresh(self):
+        """Read requests from the Frontend; keep the last ones if it does not answer."""
+        try:
+            deltas, totals = self.frontend.get("activedeltas"), self.frontend.get("qosdata")
+            self.deltas, self.totals = deltas, (totals[0] if totals else {})
+        except (OSError, ValueError, KeyError, RuntimeError, http.client.HTTPException) as ex:
+            if self.deltas is None:
+                raise
+            log.warning("Frontend not available, keeping the last known requests: %s", ex)
+
+    def cycle(self):
+        """Run once over all interfaces; return False if rules of an interface could not be applied."""
+        success = True
+        self.refresh()
+        paths = getPaths(self.deltas, time.time())
+        for dev, addresses in getInterfaces(self.args.interface).items():
+            capacity = reserve = 0
+            rules = []
+            if any(addr in network for path in paths for network in path[0] for addr in addresses):
+                capacity = getCapacity(dev, self.args.capacity)
+                reserve = self.args.reserve if self.args.reserve < capacity else max(capacity // 10, 1)
+                rules = getRules(addresses, paths, self.totals, capacity, reserve, self.args.total)
+            lines = getBatch(dev, rules, capacity, reserve)
+            if self.args.dry_run:
+                print(f"# {dev}: {len(rules)} path(s)")
+                print("\n".join(lines))
+                continue
+            try:
+                applyBatch(dev, lines, self.applied)
+            except RuntimeError as ex:
+                success = False
+                log.error("%s: %s", dev, ex)
+        return success
+
+    def loop(self):
+        """Run forever; a failed cycle leaves the current rules in place."""
+        while True:
+            try:
+                self.cycle()
+            except Exception as ex:  # pylint: disable=broad-except
+                log.error("Cycle failed, rules are unchanged: %s", ex)
+            time.sleep(self.args.interval)
+
+
+def readConfig(path):
+    """Load KEY=VALUE lines into the environment; variables that are already set win."""
+    with open(path, "r", encoding="utf-8") as fd:
+        for number, line in enumerate(fd, start=1):
+            key, sep, value = line.strip().partition("=")
+            if not key or key.startswith("#"):
+                continue
+            if not sep or not key.strip().startswith(("SITERM_", "X509_")):
+                raise ValueError(f"{path} line {number}: expected SITERM_... or X509_... KEY=VALUE")
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+def parseArgs(argv=None):
+    """Parse options. Order: command line, environment, config file, default."""
+    env = os.environ.get
+    parser = argparse.ArgumentParser(description="Shape SENSE Layer 3 traffic inside a container network namespace.", epilog="Documentation: https://sdn-sense.dev/optional-install/siterm-qos/")
+    parser.add_argument("--config", default=env("SITERM_QOS_CONFIG"), help=f"Config file with KEY=VALUE lines. Default: {CONFIG} if it exists [SITERM_QOS_CONFIG]")
+    config = parser.parse_known_args([item for item in (sys.argv[1:] if argv is None else argv) if item not in ("-h", "--help")])[0].config
+    if config or os.path.exists(CONFIG):
+        try:
+            readConfig(config or CONFIG)
+        except (OSError, ValueError) as ex:
+            parser.error(str(ex))
+    parser.add_argument("--frontend", default=env("SITERM_FRONTEND"), help="Frontend URL, https only [SITERM_FRONTEND]")
+    parser.add_argument("--sitename", default=env("SITERM_SITENAME"), help="SiteRM site name [SITERM_SITENAME]")
+    parser.add_argument("--interface", action="append", help="Interface to manage, can be repeated. Default: every virtual interface [SITERM_QOS_INTERFACES, comma separated]")
+    parser.add_argument("--capacity", type=int, default=env("SITERM_QOS_CAPACITY") or 0, help="Capacity of this container in mbps. Default: interface speed [SITERM_QOS_CAPACITY]")
+    parser.add_argument("--total", type=int, default=env("SITERM_QOS_TOTAL") or 0, help="Capacity of all senders in the range in mbps. Default: reported by the Frontend [SITERM_QOS_TOTAL]")
+    parser.add_argument("--reserve", type=int, default=env("SITERM_QOS_RESERVE") or 1000, help="Rate kept for all other traffic in mbps [SITERM_QOS_RESERVE]")
+    parser.add_argument("--interval", type=int, default=env("SITERM_QOS_INTERVAL") or 60, help="Seconds between checks [SITERM_QOS_INTERVAL]")
+    parser.add_argument("--cert", default=env("X509_HOST_CERT", "/etc/grid-security/hostcert.pem"), help="Certificate allowed to read from the Frontend [X509_HOST_CERT]")
+    parser.add_argument("--key", default=env("X509_HOST_KEY", "/etc/grid-security/hostkey.pem"), help="Key of the certificate [X509_HOST_KEY]")
+    parser.add_argument("--capath", default=env("X509_CERT_DIR", "/etc/grid-security/certificates"), help="Extra CA directory [X509_CERT_DIR]")
+    parser.add_argument("--once", action="store_true", help="Run one cycle and exit")
+    parser.add_argument("--dry-run", action="store_true", help="Print the tc commands of one cycle and change nothing")
+    parser.add_argument("--cleanup", action="store_true", help="Remove rules written by this service and exit")
+    args = parser.parse_args(argv)
+    args.interface = args.interface or [item.strip() for item in env("SITERM_QOS_INTERFACES", "").split(",") if item.strip()]
+    if not args.cleanup:
+        if not args.sitename or not str(args.frontend).startswith("https://"):
+            parser.error("--sitename and an https:// --frontend are required")
+        if args.reserve < 1 or args.interval < 1 or args.capacity < 0 or args.total < 0:
+            parser.error("--reserve and --interval must be positive, --capacity and --total cannot be negative")
+    missing = [item for item in ("ip", "tc", "openssl") if not shutil.which(item)]
+    if missing:
+        parser.error(f"missing commands: {', '.join(missing)}. On EL install iproute, iproute-tc and openssl.")
+    return args
+
+
+def main(argv=None):
+    """Entry point."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stderr)
+    args = parseArgs(argv)
+    if args.cleanup:
+        for dev in getInterfaces(args.interface):
+            if getRootHandle(dev) == HANDLE:
+                applyBatch(dev, [], {})
+        return 0
+    service = Service(args, Frontend(args.frontend, args.sitename, args.cert, args.key, args.capath))
+    if not args.once and not args.dry_run:
+        service.loop()
+    try:
+        return 0 if service.cycle() else 1
+    except Exception as ex:  # pylint: disable=broad-except
+        log.error("Cycle failed, rules are unchanged: %s", ex)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

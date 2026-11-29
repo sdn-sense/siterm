@@ -89,6 +89,13 @@ class OverlapLib:
         return None, None
 
     @staticmethod
+    def getPrefixes(routeInfo, direction, iptype):
+        """Return all prefixes of a route direction. Frontend stores a list, older releases a string."""
+        value = routeInfo.get(direction, {}).get(f"{iptype}-prefix-list", {}).get("value") or []
+        prefixes = value if isinstance(value, list) else str(value).split(",")
+        return [str(prefix).strip() for prefix in prefixes if str(prefix).strip()]
+
+    @staticmethod
     def mergeBWDicts(d1, d2):
         """Merge 2 bandwidth dictionaries"""
         int_keys = [
@@ -113,11 +120,15 @@ class OverlapLib:
                     if "hasService" not in routes:
                         continue
                     uri = routes["hasService"]["uri"]
-                    for _, routeInfo in routes.get("hasRoute").items():
-                        iprange = routeInfo.get("routeFrom", {}).get(f"{iptype}-prefix-list", {}).get("value", None)
-                        ipVal, intfArray = self.findOverlaps(iprange, iptype)
-                        if ipVal and intfArray:
-                            for intfName in intfArray:
+                    for _, routeInfo in routes.get("hasRoute", {}).items():
+                        matched = set()
+                        for iprange in self.getPrefixes(routeInfo, "routeFrom", iptype):
+                            ipVal, intfArray = self.findOverlaps(iprange, iptype)
+                            for intfName in intfArray or []:
+                                # A route with several prefixes on one interface counts its bandwidth once
+                                if intfName["intf"] in matched:
+                                    continue
+                                matched.add(intfName["intf"])
                                 service = overlapServices.setdefault(intfName["intf"], {})
                                 intServ = service.setdefault(
                                     uri,
@@ -126,8 +137,8 @@ class OverlapLib:
                                         "src_ipv4_intf": "",
                                         "src_ipv6": "",
                                         "src_ipv6_intf": "",
-                                        "dst_ipv4": "",
-                                        "dst_ipv6": "",
+                                        "dst_ipv4": [],
+                                        "dst_ipv6": [],
                                         "master_intf": "",
                                         "rules": "",
                                     },
@@ -139,10 +150,11 @@ class OverlapLib:
                                 self.totalrequests.setdefault(intfName["master"], 0)
                                 self.totalrequests[intfName["master"]] += resvRate
                                 # Add dest IPs to overlap info
-                                iprange = routeInfo.get("routeTo", {}).get(f"{iptype}-prefix-list", {}).get("value", None)
-                                intServ[f"dst_{iptype}"] = iprange
+                                # Sorted, so the same request always compares equal and gives the same QoS file
+                                intServ[f"dst_{iptype}"] = sorted({*intServ[f"dst_{iptype}"], *self.getPrefixes(routeInfo, "routeTo", iptype)})
                                 if intServ["rules"]:
                                     intServ["rules"] = self.mergeBWDicts(intServ["rules"], routes["hasService"])
                                 else:
-                                    intServ["rules"] = routes["hasService"]
+                                    # Copy, because mergeBWDicts changes it and activeDeltas must stay as received
+                                    intServ["rules"] = dict(routes["hasService"])
         return overlapServices

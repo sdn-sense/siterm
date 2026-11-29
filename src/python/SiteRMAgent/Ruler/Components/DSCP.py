@@ -90,16 +90,13 @@ class DSCP:
                     if svc_type not in _DSCP_CLASSES:
                         continue
                     for _, routeInfo in routes.get("hasRoute", {}).items():
-                        dst = routeInfo.get("routeTo", {}).get("ipv6-prefix-list", {}).get("value", "")
-                        if not dst:
+                        src = self.getPrefixes(routeInfo, "routeFrom", "ipv6")
+                        dst = self.getPrefixes(routeInfo, "routeTo", "ipv6")
+                        if src and not any(self.findOverlaps(prefix, "ipv6")[0] for prefix in src):
+                            self.logger.debug("DSCP L3: skipping %s - routeFrom %s not present on this host", dst, src)
                             continue
-                        src = routeInfo.get("routeFrom", {}).get("ipv6-prefix-list", {}).get("value", "")
-                        if src:
-                            ipVal, _ = self.findOverlaps(src, "ipv6")
-                            if not ipVal:
-                                self.logger.debug("DSCP L3: skipping %s - routeFrom %s not present on this host", dst, src)
-                                continue
-                        result.append({"dst_ipv6": dst, "svc_type": svc_type, "uuid": uuid})
+                        for prefix in dst:
+                            result.append({"dst_ipv6": prefix, "svc_type": svc_type, "uuid": uuid})
         return result
 
     # ── L2: tc qdisc / filter helpers ─────────────────────────────────────────

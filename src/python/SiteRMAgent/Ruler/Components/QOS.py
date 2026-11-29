@@ -129,8 +129,8 @@ class QOS:
             # Take out reserved from intf_max
             self.params[interface]["intf_max"] -= self.params[interface]["intf_reserve"]
 
-    def calculateTotalPerInterface(self):
-        """Calculate total allocated per interface"""
+    def calculateTotalPerInterface(self, useMasterIntf=False):
+        """Calculate total allocated per interface (or per master interface)"""
         for intf, intfDict in self.activeNow.items():
             for _, bwDict in intfDict.items():
                 self.params.setdefault(bwDict["master_intf"], {})
@@ -139,8 +139,9 @@ class QOS:
                 rate = self.convertToRate(bwDict["rules"])
                 self.params[bwDict["master_intf"]]["total_allocated"] += rate[0]
                 self.params[bwDict["master_intf"]]["total_requests"] += 1
-                self.params[bwDict["master_intf"]].setdefault(intf, 0)
-                self.params[bwDict["master_intf"]][intf] += rate[0]
+                intfKey = bwDict["master_intf"] if useMasterIntf else intf
+                self.params[bwDict["master_intf"]].setdefault(intfKey, 0)
+                self.params[bwDict["master_intf"]][intfKey] += rate[0]
 
     def getTotalAvailableForIP(self, ipaddr):
         """Get total Available for specific IP Rangein range"""
@@ -156,7 +157,7 @@ class QOS:
         return (nicAvail * totalReq) / reqVal
 
     def calculateRSTFairshare(self, reqRules):
-        """Calculate L3 RST Faishare throughput. Equivalent Fractions findinrg."""
+        """Calculate L3 RST Fairshare throughput of this node, not yet fitted to the interface."""
         self.getQoSTotals()
         reqRate, _ = self.convertToRate(reqRules["rules"])
         totalRate = None
@@ -167,36 +168,42 @@ class QOS:
         if not totalRate:
             return None
         reserved = int(self.params[reqRules["master_intf"]]["intf_reserve"])
-        totalAll = self.params[reqRules["master_intf"]]["total_allocated"]
         intfMax = self.params[reqRules["master_intf"]]["intf_max"]
         # Formula 1: Find ratio between all servers total capacity
-        # (individualRate/totalRates) = ratio
-        ratio = round(float(intfMax) / float(totalRate), 4)
+        # (individualRate/totalRates) = ratio, never above 1 even if the Frontend total misses this host
+        ratio = min(round(float(intfMax) / float(totalRate), 4), 1)
         # Formula 2: Find individual node fairshare
         # ratio * reqRate = nodeThrgShare
-        nodeThrgShare = int(ratio * reqRate)
-        # Condition 1: If not enough capacity on all Nodes,
-        # do a fractional calculation for fairshare
-        if nodeThrgShare >= intfMax or nodeThrgShare > totalAll:
-            fractReq = self.reqRatio(intfMax, reqRate, totalAll)
-            reqRate = fractReq
-        # Min for QoS we use 1Gb/s.
-        reqRate = max(int(reqRate), 1000)
-        return {"reqRate": reqRate, "reserved": reserved}
+        return {"reqRate": int(ratio * reqRate), "reserved": reserved}
+
+    def _fitToInterface(self, allQoS):
+        """Scale down all shares of a master interface if they do not fit, and apply the minimum rate."""
+        needed = {}
+        for items in allQoS.values():
+            needed.setdefault(items["master_intf"], 0)
+            needed[items["master_intf"]] += sum(item["reqRate"] for item in items["items"])
+        for items in allQoS.values():
+            intfMax = self.params[items["master_intf"]]["intf_max"]
+            total = needed[items["master_intf"]]
+            for item in items["items"]:
+                if total > intfMax:
+                    item["reqRate"] = self.reqRatio(intfMax, item["reqRate"], total)
+                # Min for QoS we use 1Gb/s.
+                item["reqRate"] = max(int(item["reqRate"]), 1000)
 
     @staticmethod
     def addMatchEntry(tmpFD, match, mtype, val):
         """Add match entry for ip"""
         tmpFD.write(f"    {match} {mtype} {val}\n")
 
-    def _calcTotalMax(self, item, masterIntf, slaveIntf):
-        """Calculate total Max based on flags in config"""
+    def _calcTotalMax(self, items, slaveIntf):
+        """Calculate total Max based on flags in config, never below all committed rates"""
+        totalAll = sum(item["reqRate"] for item in items["items"]) + items["reserved"]
         if self.classmax:
-            total = int((self.params[masterIntf]["intf_max"] * self.params[masterIntf][slaveIntf]))
-            total = int(total / self.params[masterIntf]["total_allocated"]) + item["reserved"]
-            totalAll = item["reqRate"] + item["reserved"]
+            params = self.params[items["master_intf"]]
+            total = int(params["intf_max"] * params[slaveIntf] / params["total_allocated"]) + items["reserved"]
             return max(total, totalAll)
-        return item["reqRate"] + item["reserved"]
+        return totalAll
 
     def _overcommitCheck(self, intf, reqRate, totalRate):
         """Allow QoS Overcommit. Default, yes (return totalRate)
@@ -231,19 +238,15 @@ class QOS:
                         "dst_ipv4": "match",
                         "dst_ipv6": "match6",
                     }.items():
-                        tmpVals = item["bwDict"].get(key, [])
-                        if tmpVals and isinstance(tmpVals, str):
-                            self.addMatchEntry(tmpFD, match, mtype, tmpVals)
-                        elif tmpVals and isinstance(tmpVals, list):
-                            for ipval in tmpVals:
-                                self.addMatchEntry(tmpFD, match, mtype, ipval)
+                        for ipval in item["bwDict"].get(key, []):
+                            self.addMatchEntry(tmpFD, match, mtype, ipval)
                 tmpFD.write("  # Default - all remaining traffic gets mapped to default class\n")
                 tmpFD.write(f"  class default commit {items['reserved']}mbit max {items['total']}mbit\n")
                 tmpFD.write("    match all\n")
 
     def _calculateQoS(self, tmpFD, useMasterIntf=False):
         """Calculate and Prepare QoS File"""
-        self.calculateTotalPerInterface()
+        self.calculateTotalPerInterface(useMasterIntf)
         allQoS = {}
         for intf, intfDict in self.activeNow.items():
             newThrg = {}
@@ -255,14 +258,12 @@ class QOS:
                 newThrg["bwDict"] = bwDict
                 intfKey = bwDict["master_intf"] if useMasterIntf else intf
                 allQoS.setdefault(intfKey, {"items": [], "total": 0, "reserved": 0})
-                allQoS[intfKey]["total"] += newThrg["reqRate"]
                 allQoS[intfKey]["reserved"] = newThrg["reserved"]
                 allQoS[intfKey]["master_intf"] = bwDict["master_intf"]
                 allQoS[intfKey]["items"].append(newThrg)
+        self._fitToInterface(allQoS)
         for intf, items in allQoS.items():
-            for item in items["items"]:
-                total = self._calcTotalMax(item, items["master_intf"], intf)
-                allQoS[intf]["total"] = total
+            items["total"] = self._calcTotalMax(items, intf)
         if allQoS:
             self.prepareQoSFileL3(tmpFD, allQoS)
 

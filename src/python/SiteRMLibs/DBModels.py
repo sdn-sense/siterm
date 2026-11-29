@@ -350,6 +350,39 @@ class RefreshToken(Base):
     rotated_from = Column(String(64))
 
 
+class SenseOToken(Base):
+    """SenseOToken table. One SENSE-O login per orchestrator; secret holds the encrypted tokens."""
+
+    __tablename__ = "senseotokens"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    orchestrator = Column(String(255), nullable=False, unique=True)
+    apiurl = Column(String(1024), nullable=False)
+    issuer = Column(String(1024), nullable=False)
+    clientid = Column(String(255), nullable=False)
+    username = Column(String(255), nullable=False)
+    secret = Column(LONGTEXT, nullable=False)
+    accessexpires = Column(Integer, nullable=False)
+    lasterror = Column(String(1024), nullable=False, default="")
+    insertdate = Column(Integer, nullable=False)
+    updatedate = Column(Integer, nullable=False)
+
+
+class SenseOMonitor(Base):
+    """SenseOMonitor table. Last SENSE-O check result per orchestrator, check type and key."""
+
+    __tablename__ = "senseomonitor"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    orchestrator = Column(String(255), nullable=False)
+    checktype = Column(String(64), nullable=False)
+    checkkey = Column(String(255), nullable=False)
+    status = Column(String(255), nullable=False)
+    content = Column(JSON, nullable=False)
+    insertdate = Column(Integer, nullable=False)
+    updatedate = Column(Integer, nullable=False)
+
+
 REGISTRY = {
     "models": Model,
     "deltas": Delta,
@@ -376,4 +409,6 @@ REGISTRY = {
     "dbversion": DBVersion,
     "users": User,
     "refresh_tokens": RefreshToken,
+    "senseotokens": SenseOToken,
+    "senseomonitor": SenseOMonitor,
 }

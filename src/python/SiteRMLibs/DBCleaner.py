@@ -80,6 +80,7 @@ class DBCleaner:
             "deltasusertracking",
             "deltaidempotency",
             "debugworkers",
+            "senseomonitor",
         ]:
             self.logger.info(f"Cleaning {table}")
             try:

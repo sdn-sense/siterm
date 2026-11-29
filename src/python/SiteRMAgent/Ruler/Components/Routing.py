@@ -200,13 +200,14 @@ class Routing:
         self._refreshRuleList()
         initialized = False
         try:
-            if route.get("src_ipv6_intf", "") and route.get("dst_ipv6", "") and self.rules.lookup_to(route["dst_ipv6"]):
-                initialized = True
-                self.apply_rule(
-                    f"ip -6 rule del to {route['dst_ipv6']}",
-                    route["src_ipv6_intf"],
-                    route["src_ipv6"],
-                )
+            for dst in route.get("dst_ipv6", []) if route.get("src_ipv6_intf", "") else []:
+                if self.rules.lookup_to(dst):
+                    initialized = True
+                    self.apply_rule(
+                        f"ip -6 rule del to {dst}",
+                        route["src_ipv6_intf"],
+                        route["src_ipv6"],
+                    )
             if route.get("src_ipv6", "") and route.get("src_ipv6_intf", ""):
                 if self.rules.lookup_from_lookup(f"{route['src_ipv6']}/128", route["src_ipv6_intf"]):
                     initialized = True
@@ -243,12 +244,12 @@ class Routing:
         self._refreshRuleList()
         initialized = False
         try:
-            if route.get("src_ipv6_intf", "") and route.get("dst_ipv6", ""):
-                rules = self.rules.lookup_to_lookup(route["dst_ipv6"], route["src_ipv6_intf"])
+            for dst in route.get("dst_ipv6", []) if route.get("src_ipv6_intf", "") else []:
+                rules = self.rules.lookup_to_lookup(dst, route["src_ipv6_intf"])
                 if not rules:
                     initialized = True
                     self.apply_rule(
-                        f"ip -6 rule add to {route['dst_ipv6']}",
+                        f"ip -6 rule add to {dst}",
                         route["src_ipv6_intf"],
                         route["src_ipv6"],
                     )
