@@ -11,6 +11,7 @@ Date: 2026/11/24
 import base64
 import json
 import os
+import pprint
 import time
 from urllib.parse import urlparse
 
@@ -176,24 +177,6 @@ def _requestLines(request):
     return lines
 
 
-def _field(row, key):
-    """Return a manifest value, or '-' when SENSE-O left the query placeholder (?name?) unresolved."""
-    value = str(row.get(key, "") or "")
-    return "-" if not value or (value.startswith("?") and value.endswith("?")) else value
-
-
-def _portLines(manifest):
-    """Return the ports, VLANs, MACs, addresses and hosts of an instance manifest."""
-    lines = []
-    for port in manifest.get("Ports", []) if isinstance(manifest, dict) else []:
-        lines.append(f"   port {_field(port, 'Port')}")
-        lines.append(f"      name {_field(port, 'Name')} node {_field(port, 'Node')} site {_field(port, 'Site')} vlan {_field(port, 'Vlan')} peer {_field(port, 'Peer')}")
-        lines.append(f"      mac {_field(port, 'Mac')} ipv4 {_field(port, 'IPv4')} ipv6 {_field(port, 'IPv6')}")
-        for host in port.get("Host", []):
-            lines.append(f"      host {_field(host, 'Name')} {_field(host, 'Interface')} mac {_field(host, 'Mac')} ipv4 {_field(host, 'IPv4')} ipv6 {_field(host, 'IPv6')}")
-    return lines
-
-
 def _driverLines(content):
     """Return the lines describing how the orchestrator sees this site's driver."""
     driver, now = content.get("driver", {}), getUTCnow()
@@ -207,7 +190,7 @@ def _driverLines(content):
 
 
 def describeResults(rows, full=False):
-    """Return the lines describing the stored SenseOMonitor results; full adds the ports, MACs and addresses of each manifest."""
+    """Return the lines describing the stored SenseOMonitor results; full adds the manifest of each instance (ports, MACs, addresses) as pprinted JSON."""
     now = getUTCnow()
     lines = []
     # Per orchestrator: the driver first, then the isAlias check, then the instances.
@@ -241,8 +224,8 @@ def describeResults(rows, full=False):
                 lines.append(f"   {label}: {value}")
         lines += _requestLines(info.get("request", {}))
         lines.append(f"   checked {_age(now, row['updatedate'])}, manifest {_age(now, content.get('manifestdate'))}" + (f" (manifest error {content['manifesterror']})" if content.get("manifesterror") else ""))
-        if full:
-            lines += _portLines(content.get("manifest", {}))
+        if full and content.get("manifest"):
+            lines += pprint.pformat(content["manifest"], width=160).splitlines()
     return lines
 
 
