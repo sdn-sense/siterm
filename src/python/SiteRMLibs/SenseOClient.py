@@ -194,13 +194,30 @@ def _portLines(manifest):
     return lines
 
 
+def _driverLines(content):
+    """Return the lines describing how the orchestrator sees this site's driver."""
+    driver, now = content.get("driver", {}), getUTCnow()
+    lines = [f"   {content['reason']}"] if content.get("reason") else []
+    if driver:
+        lines.append(f"   orchestrator driver {driver.get('id', '')} ({str(driver.get('driverEjbPath', '')).rsplit('/', 1)[-1]}): status {driver.get('status')}, health {driver.get('health')}, errors {driver.get('errors')}, locked {driver.get('locked')}")
+        lines.append(f"   orchestrator model version {driver.get('version') or 'none'}, driver refreshed {driver.get('updateTime') or 'never'}")
+    if content.get("modelTime"):
+        lines.append(f"   newest SiteRM model {_age(now, content['modelTime'])}")
+    return lines
+
+
 def describeResults(rows, full=False):
     """Return the lines describing the stored SenseOMonitor results; full adds the ports, MACs and addresses of each manifest."""
     now = getUTCnow()
     lines = []
-    for row in rows:
+    # Per orchestrator: the driver first, then the isAlias check, then the instances.
+    for row in sorted(rows, key=lambda row: (row["orchestrator"], {"driver": 0, "isalias": 1}.get(row["checktype"], 2))):
         content = row["content"] if isinstance(row["content"], dict) else {}
         lines.append("-" * 50)
+        if row["checktype"] == "driver":
+            lines.append(f"{row['orchestrator']} SiteRM driver {content.get('topology', '')}: {row['status']} {content.get('error', '')}".rstrip())
+            lines += _driverLines(content)
+            continue
         if row["checktype"] != "instance":
             lines.append(f"{row['orchestrator']} {row['checktype']} {row['checkkey']}: {row['status']} {content.get('error', '')}".rstrip())
             lines += [f"   {msg}" for msg, _code in content.get("warnings", [])]

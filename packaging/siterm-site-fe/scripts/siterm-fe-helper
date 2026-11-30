@@ -38,7 +38,7 @@ class Helper:
                 "cancel-resource": {"desc": "Cancel resource in SiteRM.", "call": self.cancelresource},
                 "cancel-all": {"desc": "Cancel all active resources in SiteRM.", "call": self.cancelall},
                 "sense-login": {"desc": "Log in to SENSE-O for SenseOMonitor (approve the printed code in a browser).", "call": self.senselogin},
-                "print-senseo": {"desc": "Print stored SENSE-O logins and the latest SenseOMonitor results for each instance (state, stability, requestor, request).", "call": self.printsenseo},
+                "print-senseo": {"desc": "Print stored SENSE-O logins, the SiteRM driver status as the orchestrator sees it, and each instance (state, stability, requestor, request).", "call": self.printsenseo},
                 "print-senseo-full": {"desc": "Same as print-senseo, plus the ports, VLANs, MACs and addresses of each instance.", "call": self.printsenseofull},
                 "exit": {"desc": "Exit helper script.", "call": self.exithelper}
             }

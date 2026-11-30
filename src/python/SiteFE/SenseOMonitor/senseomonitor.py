@@ -8,14 +8,19 @@ Authors:
 Date: 2026/11/24
 """
 
+import calendar
 import json
 import re
 import sys
+import time
 
 import httpx
 from SiteRMLibs.CustomExceptions import (
     SENSEO_API_ERROR,
     SENSEO_AUTH_FAILED,
+    SENSEO_DRIVER_DEGRADED,
+    SENSEO_DRIVER_DISABLED,
+    SENSEO_DRIVER_DOWN,
     SENSEO_INSTANCE_MISMATCH,
     SENSEO_ISALIAS_MISMATCH,
     SENSEO_ISALIAS_PORT_MISSING,
@@ -48,6 +53,13 @@ NOT_FOUND = "NOT FOUND"
 NOT_VISIBLE = "NOT VISIBLE"
 ERROR = "ERROR"
 PLACEHOLDER_ALIAS = "?isAlias?"
+# Driver states: how SiteRM and the orchestrator see the SiteRM driver of this site.
+DRIVER_UP, DRIVER_DEGRADED, DRIVER_DOWN, DRIVER_DISABLED, DRIVER_UNREGISTERED = "UP", "DEGRADED", "DOWN", "DISABLED", "NOT REGISTERED"
+DRIVER_CODES = {DRIVER_DEGRADED: SENSEO_DRIVER_DEGRADED, DRIVER_DOWN: SENSEO_DRIVER_DOWN, DRIVER_DISABLED: SENSEO_DRIVER_DISABLED}
+# The orchestrator refreshes its drivers every few minutes; older than this is not refreshing.
+DRIVER_STALE = 1800
+# The orchestrator model may trail the newest SiteRM model by at most this long.
+MODEL_LAG = 1800
 
 # pylint: disable=line-too-long
 # All-hops instance manifest, same template as sense-rtmon RTMonLibs/SenseAPI.py s_getManifest.
@@ -188,6 +200,55 @@ def _instanceStatus(resp):
     return (status, "", _instanceInfo(data)) if status else (ERROR, "unexpected status response", {})
 
 
+def _isoTime(value):
+    """Return the unix time of a SENSE-O UTC timestamp such as 2026-11-30T14:14:30.383Z or ...000+0000, or 0."""
+    try:
+        return calendar.timegm(time.strptime(str(value)[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        return 0
+
+
+def classifyDriver(entry, modelTime, now):
+    """Return (state, reason) of the SiteRM driver as the orchestrator lists it; modelTime is the newest SiteRM model time."""
+    if entry is None:
+        return DRIVER_UNREGISTERED, "the orchestrator has no driver for this site"
+    status, health, errors = entry.get("status"), entry.get("health"), entry.get("errors", 0)
+    detail = f"status {status}, health {health}, {errors} errors"
+    if status == "DISABLED":
+        return DRIVER_DISABLED, detail
+    if status != "PLUGGED":
+        return DRIVER_DOWN, f"{detail}, the driver is not plugged in"
+    if health == "UNHEALTHY":
+        return DRIVER_DOWN, detail
+    updated, version = _isoTime(entry.get("updateTime")), _isoTime(entry.get("version"))
+    if not updated or now - updated > DRIVER_STALE:
+        return DRIVER_DOWN, f"{detail}, not refreshed by the orchestrator for {(now - updated) // 60 if updated else 'unknown'} min"
+    problems = [detail] if health != "HEALTHY" or errors else []
+    if modelTime and not version:
+        problems.append("the orchestrator has no model version of this site")
+    elif modelTime and modelTime - version > MODEL_LAG:
+        problems.append(f"the orchestrator model is {(modelTime - version) // 60} min older than SiteRM's newest model")
+    return (DRIVER_DEGRADED, "; ".join(problems)) if problems else (DRIVER_UP, detail)
+
+
+def _driverStatus(resp, topology, modelTime, now):
+    """Map a GET /driver response to (state, error, content fields); only the listing is used, never the per-driver secrets."""
+    if resp.status_code != 200:
+        return ERROR, f"HTTP {resp.status_code}", {}
+    try:
+        listing = resp.json()
+    except ValueError:
+        listing = None
+    if not isinstance(listing, list):
+        return ERROR, "unexpected driver response", {}
+    drivers = [item for item in listing if isinstance(item, dict) and item.get("topologyUri") == topology]
+    # A site could be listed twice (an old, disabled entry); prefer the one that is plugged in.
+    entry = next((item for item in drivers if item.get("status") == "PLUGGED"), drivers[0] if drivers else None)
+    state, reason = classifyDriver(entry, modelTime, now)
+    keys = ("id", "status", "health", "errors", "locked", "restricted", "version", "updateTime", "driverEjbPath")
+    return state, "", {"reason": reason, "modelTime": modelTime, "topology": topology, "listed": len(drivers), "driver": {key: entry[key] for key in keys if key in entry} if entry else {}}
+
+
 def _manifest(client, uuid):
     """Fetch the all-hops manifest of one instance; returns the content fields to store."""
     try:
@@ -246,13 +307,23 @@ def classifyAliases(rows, prefix):
 
 def evaluate(rows, orchs, uuids):
     """Return the (message, code) findings of the stored results for the active instances."""
-    findings, statuses = [], {}
+    findings, statuses, drivers = [], {}, {}
     for row in rows:
         content = _content(row)
         if row["checktype"] == "isalias":
             findings += [tuple(item) for item in content.get("warnings", []) if isinstance(item, list) and len(item) == 2]
+        elif row["checktype"] == "driver":
+            drivers[row["orchestrator"]] = (row["status"], content.get("reason", ""), content.get("error", ""))
         elif row["checktype"] == "instance":
             statuses.setdefault(row["checkkey"], {})[row["orchestrator"]] = (row["status"], content.get("error", ""))
+    for orch, (state, reason, error) in sorted(drivers.items()):
+        if state == ERROR:
+            findings.append((f"SENSE-O {orch}: driver status check failed ({error}).", SENSEO_API_ERROR))
+        elif state in DRIVER_CODES:
+            findings.append((f"SiteRM driver at {orch} is {state}: {reason}.", DRIVER_CODES[state]))
+    # A site is normally registered at one orchestrator, so it is only a problem when none of them knows it.
+    if orchs and all(drivers.get(orch, ("",))[0] == DRIVER_UNREGISTERED for orch in orchs):
+        findings.append((f"SiteRM driver is not registered at {', '.join(orchs)}.", SENSEO_DRIVER_DOWN))
     for uuid in uuids:
         seen = statuses.get(uuid, {})
         for orch, (status, error) in sorted(seen.items()):
@@ -318,6 +389,7 @@ class SenseOMonitor(Warnings):
                 deadline = start + TIME_BUDGET * idx // len(logins)
                 try:
                     client = SenseOClient(self.dbI, row, http)
+                    self._checkDriver(client, deadline)
                     self._checkAliases(client, deadline)
                     self._checkInstances(client, uuids, deadline)
                 except IssuesWithAuth as ex:
@@ -340,6 +412,21 @@ class SenseOMonitor(Warnings):
             self.dbI.update("senseomonitor", [{"id": old["id"], **row}])
         else:
             self.dbI.insert("senseomonitor", [{**row, "insertdate": getUTCnow()}])
+
+    def _checkDriver(self, client, deadline):
+        """Store how the orchestrator sees this site's SiteRM driver (up, degraded, down, disabled or not registered)."""
+        if getUTCnow() >= deadline:
+            return
+        orch = client.row["orchestrator"]
+        old = next(iter(self._rows(orch, "driver")), None)
+        models = self.dbI.get("models", orderby=["insertdate", "DESC"], limit=1)
+        modelTime = int(models[0]["insertdate"]) if models else 0
+        try:
+            state, error, content = _driverStatus(client.request("GET", "/driver"), sitePrefix(self.config, self.sitename), modelTime, getUTCnow())
+        except httpx.HTTPError as ex:
+            state, error, content = ERROR, type(ex).__name__, {}
+        # Keep the last known details while the orchestrator does not answer.
+        self._store(old, orchestrator=orch, checktype="driver", checkkey="driver", status=state, content={**_content(old), **content, "error": error})
 
     def _checkAliases(self, client, deadline):
         """Hourly isAlias and VLAN range check of this site's ports in the orchestrator model."""
