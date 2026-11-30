@@ -158,6 +158,77 @@ def describeLogins(dbI):
     return lines
 
 
+def _age(now, then):
+    """Return how long ago a unix time was, e.g. '5 min ago'."""
+    return f"{max(now - then, 0) // 60} min ago" if then else "never"
+
+
+def _requestLines(request):
+    """Return one line per connection and terminal of the request submitted to SENSE-O."""
+    lines = []
+    for conn in request.get("connections", []) if isinstance(request, dict) else []:
+        bandwidth = conn.get("bandwidth", {})
+        pool = conn.get("ip_address_pool", {})
+        lines.append(f"   request: {request.get('type', '')} '{conn.get('name', '')}', {bandwidth.get('qos_class', '')} {bandwidth.get('capacity', '')}".rstrip() + (f", pool {pool.get('name')} {pool.get('netmask', '')}" if pool else ""))
+        for term in conn.get("terminals", []):
+            extra = " ".join(f"{key}={term[key]}" for key in ("assign_ip", "ipv6_prefix_list", "ipv4_prefix_list") if key in term)
+            lines.append(f"      terminal {term.get('uri', '')} vlan {term.get('vlan_tag', '')} {extra}".rstrip())
+    return lines
+
+
+def _field(row, key):
+    """Return a manifest value, or '-' when SENSE-O left the query placeholder (?name?) unresolved."""
+    value = str(row.get(key, "") or "")
+    return "-" if not value or (value.startswith("?") and value.endswith("?")) else value
+
+
+def _portLines(manifest):
+    """Return the ports, VLANs, MACs, addresses and hosts of an instance manifest."""
+    lines = []
+    for port in manifest.get("Ports", []) if isinstance(manifest, dict) else []:
+        lines.append(f"   port {_field(port, 'Port')}")
+        lines.append(f"      name {_field(port, 'Name')} node {_field(port, 'Node')} site {_field(port, 'Site')} vlan {_field(port, 'Vlan')} peer {_field(port, 'Peer')}")
+        lines.append(f"      mac {_field(port, 'Mac')} ipv4 {_field(port, 'IPv4')} ipv6 {_field(port, 'IPv6')}")
+        for host in port.get("Host", []):
+            lines.append(f"      host {_field(host, 'Name')} {_field(host, 'Interface')} mac {_field(host, 'Mac')} ipv4 {_field(host, 'IPv4')} ipv6 {_field(host, 'IPv6')}")
+    return lines
+
+
+def describeResults(rows, full=False):
+    """Return the lines describing the stored SenseOMonitor results; full adds the ports, MACs and addresses of each manifest."""
+    now = getUTCnow()
+    lines = []
+    for row in rows:
+        content = row["content"] if isinstance(row["content"], dict) else {}
+        lines.append("-" * 50)
+        if row["checktype"] != "instance":
+            lines.append(f"{row['orchestrator']} {row['checktype']} {row['checkkey']}: {row['status']} {content.get('error', '')}".rstrip())
+            lines += [f"   {msg}" for msg, _code in content.get("warnings", [])]
+            continue
+        info = content.get("instance", {})
+        config = info.get("configState")
+        stable = "no configuration state" if not config else ("STABLE" if config == "STABLE" else f"NOT STABLE ({config})")
+        lines.append(f"{row['orchestrator']} instance {row['checkkey']}: {row['status']}, {stable} {content.get('error', '')}".rstrip())
+        for label, value in (
+            ("alias", info.get("alias")),
+            ("requestor", ", ".join(info.get("owners") or [info.get("owner", "")])),
+            ("created", info.get("creation_time")),
+            ("last change", info.get("timestamp")),
+            ("last state", info.get("lastState")),
+            ("provisioned", info.get("provisioned")),
+            ("drifted", info.get("drifted")),
+            ("locked", info.get("locked")),
+            ("archived", info.get("archived")),
+        ):
+            if value not in (None, ""):
+                lines.append(f"   {label}: {value}")
+        lines += _requestLines(info.get("request", {}))
+        lines.append(f"   checked {_age(now, row['updatedate'])}, manifest {_age(now, content.get('manifestdate'))}" + (f" (manifest error {content['manifesterror']})" if content.get("manifesterror") else ""))
+        if full:
+            lines += _portLines(content.get("manifest", {}))
+    return lines
+
+
 class SenseOClient:
     """SENSE-O REST client for one stored login; refreshes the access token and stores rotated tokens."""
 

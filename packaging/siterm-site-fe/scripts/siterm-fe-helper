@@ -20,6 +20,7 @@ from SiteRMLibs.SenseOClient import (
     DEFAULT_CLIENT_ID,
     HTTP_TIMEOUT,
     describeLogins,
+    describeResults,
     issuerFor,
     login,
 )
@@ -37,7 +38,8 @@ class Helper:
                 "cancel-resource": {"desc": "Cancel resource in SiteRM.", "call": self.cancelresource},
                 "cancel-all": {"desc": "Cancel all active resources in SiteRM.", "call": self.cancelall},
                 "sense-login": {"desc": "Log in to SENSE-O for SenseOMonitor (approve the printed code in a browser).", "call": self.senselogin},
-                "print-senseo": {"desc": "Print stored SENSE-O logins and the latest SenseOMonitor results.", "call": self.printsenseo},
+                "print-senseo": {"desc": "Print stored SENSE-O logins and the latest SenseOMonitor results for each instance (state, stability, requestor, request).", "call": self.printsenseo},
+                "print-senseo-full": {"desc": "Same as print-senseo, plus the ports, VLANs, MACs and addresses of each instance.", "call": self.printsenseofull},
                 "exit": {"desc": "Exit helper script.", "call": self.exithelper}
             }
         self.config = getGitConfig()
@@ -197,18 +199,15 @@ class Helper:
         except (IssuesWithAuth, ValueError, httpx.HTTPError) as ex:
             print(f"SENSE-O login failed: {ex}")
 
-    def printsenseo(self):
+    def printsenseo(self, full=False):
         """Print stored SENSE-O logins (no tokens) and the latest SenseOMonitor results"""
         print("=" * 50)
         print("\n".join(describeLogins(self.dbI)) or "No SENSE-O logins stored. Use sense-login to add one.")
-        for row in self.dbI.get("senseomonitor", orderby=["orchestrator", "asc"]):
-            content = row["content"] if isinstance(row["content"], dict) else {}
-            print("-" * 50)
-            print(f"{row['orchestrator']} {row['checktype']} {row['checkkey']}: {row['status']} {content.get('error', '')}".rstrip())
-            for msg, _code in content.get("warnings", []):
-                print(f"   {msg}")
-            if content.get("manifest"):
-                pprint.pprint(content["manifest"])
+        print("\n".join(describeResults(self.dbI.get("senseomonitor", orderby=["orchestrator", "asc"]), full)))
+
+    def printsenseofull(self):
+        """Print the SenseOMonitor results including every port of each instance"""
+        self.printsenseo(full=True)
 
     def printhelp(self):
         """Print Help and all available commands, descriptions"""

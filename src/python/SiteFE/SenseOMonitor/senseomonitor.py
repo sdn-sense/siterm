@@ -151,20 +151,41 @@ def _content(row):
     return dict(row["content"]) if row and isinstance(row.get("content"), dict) else {}
 
 
+def _text(value, limit=255):
+    """Return a value as a single-line string of at most limit characters."""
+    return " ".join(str(value).split())[:limit]
+
+
+def _instanceInfo(data):
+    """Return the stored fields of a GET /instance/{uuid} answer: stability, requestor, creation and the requested service."""
+    info = {key: data[key] for key in ("configState", "lastState", "alias", "owner", "owners", "timestamp", "type", "archived", "locked", "drifted") if key in data}
+    # The last intent is the current request; its JSON is the intent as submitted to SENSE-O.
+    intents = [item for item in data.get("intents", []) if isinstance(item, dict)]
+    if intents:
+        info.update({key: intents[-1][key] for key in ("provisioned", "creation_time") if key in intents[-1]})
+        try:
+            request = json.loads(intents[-1]["json"])["data"]
+            request.pop("uuid", None)
+            info["request"] = request
+        except (KeyError, ValueError, TypeError):
+            pass
+    return info
+
+
 def _instanceStatus(resp):
-    """Map a GET /instance/{uuid}/status response to (status, error)."""
+    """Map a GET /instance/{uuid} response to (status, error, info)."""
     if resp.status_code in (401, 403):
-        return NOT_VISIBLE, f"HTTP {resp.status_code}"
+        return NOT_VISIBLE, f"HTTP {resp.status_code}", {}
     if resp.status_code in (400, 404, 410):
-        return NOT_FOUND, f"HTTP {resp.status_code}"
+        return NOT_FOUND, f"HTTP {resp.status_code}", {}
     if resp.status_code != 200:
-        return ERROR, f"HTTP {resp.status_code}"
+        return ERROR, f"HTTP {resp.status_code}", {}
     try:
-        status = resp.json()
+        data = resp.json()
     except ValueError:
-        status = resp.text
-    status = " ".join(status.split())[:255] if isinstance(status, str) else ""
-    return (status, "") if status else (ERROR, "unexpected status response")
+        data = None
+    status = _text(data.get("state", "")) if isinstance(data, dict) else ""
+    return (status, "", _instanceInfo(data)) if status else (ERROR, "unexpected status response", {})
 
 
 def _manifest(client, uuid):
@@ -352,9 +373,13 @@ class SenseOMonitor(Warnings):
                 self.logger.info("SENSE-O %s: time budget used, the remaining instances are checked next run.", orch)
                 return
             old = stored.get(uuid)
-            status, error = _instanceStatus(client.request("GET", f"/instance/{uuid}/status"))
+            status, error, info = _instanceStatus(client.request("GET", f"/instance/{uuid}"))
             content = {**_content(old), "error": error}
-            due = not content.get("manifest") or status != (old or {}).get("status") or getUTCnow() - content.get("manifestdate", 0) >= MANIFEST_INTERVAL
+            # Keep the last known details while SENSE-O does not answer.
+            content["instance"] = info or content.get("instance", {})
+            # The manifest changes when the state or the configuration state (STABLE or not) changes.
+            changed = status != (old or {}).get("status") or info.get("configState") != _content(old).get("instance", {}).get("configState")
+            due = not content.get("manifest") or changed or getUTCnow() - content.get("manifestdate", 0) >= MANIFEST_INTERVAL
             state = status.upper()
             # Only provisioned instances have a manifest; SENSE-O answers HTTP 500 for the others.
             if state.endswith("READY") and not state.startswith("CANCEL") and due and getUTCnow() < deadline:
