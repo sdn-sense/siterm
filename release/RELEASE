@@ -1,6 +1,6 @@
-## SiteRM 1.6.7-pre1 Pre-Production Release
+## SiteRM 1.6.7-pre2 Pre-Production Release
 
-Changes since `1.6.5` (2026-11-02 → 2026-11-15), across `siterm` and related repositories.
+Changes since `1.6.5` (2026-11-02 → 2026-11-30), across `siterm` and related repositories.
 
 ### 🚀 New Features
 
@@ -21,6 +21,20 @@ qos:
 - Flags `UNKNOWN-PORT`, `NO-CAPACITY`, `OVERSUBSCRIBED`, `BAD-RATE` and `STALE` (host agent has not reported recently) point out ports needing attention.
 - Options: `--device <name>`, `--used-only`, `--at <epoch|ISO-8601>` to evaluate scheduled reservations at another time, and `--json` for the full report. It only reads the database, local configuration and host reports.
 
+**SenseOMonitor: the Frontend checks its own SENSE-O instances (new daemon)**
+- `SiteFE/SenseOMonitor/senseomonitor.py` (new), `SiteRMLibs/SenseOClient.py` (new): a new Frontend daemon compares what SiteRM has active with what each logged-in SENSE-O orchestrator reports. It is optional and idle until a login is stored. It only reads from SENSE-O and only raises warnings; it never fails the Frontend service.
+- **Login:** `siterm-sense-login login|status|logout` (also `sense-login` in `siterm-fe-helper`) runs the Keycloak device flow with the public `sense-cli` client: approve the printed code in a browser, no password or client secret is stored. Access and refresh tokens are stored encrypted (Fernet, key derived from `MARIA_DB_PASSWORD`) in the new `senseotokens` table, and refreshed and rotated by the monitor. `status` never prints tokens; `logout` revokes the refresh token and deletes the row. API and issuer URLs must be `https`.
+- **Checks, every 10 minutes per orchestrator:**
+  - *SiteRM driver:* UP, DEGRADED, DOWN, DISABLED or NOT REGISTERED, taken from the orchestrator's driver list (status, health, errors, last refresh, and how far its model of this site trails SiteRM's newest model).
+  - *Instances:* every instance UUID found in SiteRM's active deltas is looked up at the orchestrator. A missing, unknown or failed instance is reported. Stability, requestor, creation time, provisioned/drifted/locked/archived flags and the request are stored.
+  - *Manifest:* an all-hops manifest (ports, VLANs, MACs, addresses) of each provisioned instance, refreshed every 6 hours or when the instance changes.
+  - *isAlias and VLAN consistency (hourly):* every isAlias link of this site's ports in the orchestrator model must be answered by the peer, and both ports must have overlapping VLAN ranges.
+- **Reporting:** a finding becomes a SiteRM service warning after it was seen in 5 runs in a row, and clears when it goes away. New error codes `-124` to `-132` (`SENSEO_AUTH_FAILED`, `SENSEO_API_ERROR`, `SENSEO_INSTANCE_MISMATCH`, `SENSEO_ISALIAS_MISMATCH`, `SENSEO_ISALIAS_PORT_MISSING`, `SENSEO_VLAN_NO_OVERLAP`, `SENSEO_DRIVER_DOWN`, `SENSEO_DRIVER_DISABLED`, `SENSEO_DRIVER_DEGRADED`). Results are kept in the new `senseomonitor` table and cleaned by `DBCleaner`.
+- **`siterm-fe-helper print-senseo` / `print-senseo-full`:** print the stored logins (no tokens), the driver state as the orchestrator sees it, and each instance with state, stability, requestor and request. `print-senseo-full` adds the full manifest per instance.
+
+**`siterm-qos`: Layer 3 QoS inside one pod or network namespace (Agent package)**
+- `packaging/siterm-qos/` (new, installed with the Agent package): one Python file that logs in to the Frontend and shapes Layer 3 traffic in the network namespace it runs in, for example an XRootD pod on a Multus interface. It does not need a SiteRM Agent in the container. `siterm-qos --dry-run` prints the `tc` commands and changes nothing.
+
 **Topology diagram improvements**
 - **Down links:** a link whose switch port reports down is drawn as a red dotted "down" line (also in the legend and link cards), even when the switch still reports the configured speed. A port-channel ring now counts its members by state, e.g. `3 x 100G, 1 x down`. An unknown port state is not shown as down.
 - **LAN node per switch:** every configured switch port without a switch, host or WAN peer (and not in `ports_ignore`) is now linked to a `lan-<switch>` node, so the diagram shows all configured ports. Ports already in use, including port-channels and their members, are excluded. LAN nodes follow the switch filter and the active path filter like WAN peers.
@@ -38,14 +52,21 @@ qos:
   - network status reported for the physical port was not recorded on the virtual port's delta.
 - `SiteFE/PolicyService/deltachecks.py`, `policyService.py`, `SiteRMLibs/Backends/main.py`: port configuration is now matched by either the raw or the sanitized name, and device ports are mapped back to the virtual ports that use them.
 
+**Layer 3 QoS: requests with several prefixes, and per-host shares**
+- `SiteRMAgent/Ruler/OverlapLib.py`, `Components/QOS.py`, `Components/Routing.py`, `Components/DSCP.py`: the Frontend stores the `routeFrom` and `routeTo` prefixes of a Layer 3 request as a list, and the Agent read them as a single string (`getPrefixes` now accepts a list or a comma separated string). A request with several prefixes did not match the host's addresses, so the Agent configured no routing rule, QoS class or DSCP marking for it.
+- Destination prefixes are now kept as a sorted list and every prefix gets its own `ip -6 rule` (add and delete) and DSCP entry. A route with several prefixes on one interface counts its bandwidth once, and the received request data is no longer changed in place while merging.
+- Fairshare: the per-host ratio never goes above 1 when the Frontend total does not include the host. Shares of a master interface are scaled down together, once, only when they do not fit (`_fitToInterface`). Before, each share was reduced on its own, which cut shares on hosts with several address ranges. The class maximum with `class_max` is never below the sum of all committed rates, and totals are counted per master interface for L3.
+
 ### ⚠️ Breaking / Upgrade Notes
 
 - **`qos.shaping`** is optional; without it Agents shape both directions as before. When a site changes it, the Agent rewrites `/etc/firehol/fireqos.conf` and restarts FireQOS once (`clear_all_qos` + `start`), which removes the old ingress qdisc and IFB redirect.
-- **Agent upgrade needed for bond member speeds:** the speed comes from the Agent's LLDP report, so it appears only after the host Agent is upgraded to 1.6.7-pre1.
+- **Agent upgrade needed for bond member speeds:** the speed comes from the Agent's LLDP report, so it appears only after the host Agent is upgraded to 1.6.7-pre2.
 - **Topology data:** down links, LAN nodes and virtual WAN port speeds appear once SNMPMonitoring regenerates `topology.json` after the Frontend upgrade.
 - **Junos speeds:** Junos port speeds appear after the Frontend image picks up the updated `sense.junos` collection (see below).
-- No database schema changes and no new dependencies.
-- The Frontend split published as Helm charts `1.6.6-pre1`/`1.6.6-pre2` on 2026-11-10 was reverted and is **not** part of this release. Version `1.6.6` is skipped so those chart versions are not reused; sites that tried them should move to `1.6.7-pre1`.
+- **SENSE-O monitoring is opt-in:** after the Frontend upgrade run `siterm-sense-login login` (or `sense-login` in `siterm-fe-helper`) once per orchestrator. Without a login `SenseOMonitor` does nothing. If `MARIA_DB_PASSWORD` changes, stored logins cannot be decrypted and need a new login.
+- **Database:** two new tables, `senseotokens` and `senseomonitor`, are created on the next Frontend start. No changes to existing tables. No new dependencies.
+- **Agent upgrade needed for the Layer 3 QoS fixes:** they are in the Agent Ruler, so hosts need 1.6.7-pre2 to match requests with several prefixes.
+- The Frontend split published as Helm charts `1.6.6-pre1`/`1.6.6-pre2` on 2026-11-10 was reverted and is **not** part of this release. Version `1.6.6` is skipped so those chart versions are not reused; sites that tried them should move to `1.6.7-pre2`.
 
 ### 🔗 Related Repository Changes
 
@@ -82,7 +103,7 @@ qos:
 - 🔗 **Installation Guide:** [Installation Instructions](https://sdn-sense.dev/install-quick-start/)
 - 🔗 **Authentication Setup:** [Authentication Configuration](/customization/authentication/)
 - **Recommended Version:** Always use `latest`.
-- This particular release is `pre-<el9|el10|u22>` version (`1.6.7-pre1`).
+- This particular release is `pre-<el9|el10|u22>` version (`1.6.7-pre2`).
 
 ### Docker Versions
 
@@ -92,9 +113,9 @@ qos:
 
 ### Helm versions
 
-- **Agent:** Chart version siterm/siterm-agent 1.6.7-pre1
-- **Debugger:** Chart version siterm/siterm-debugger 1.6.7-pre1
-- **Frontend:** Chart version siterm/siterm-fe 1.6.7-pre1
+- **Agent:** Chart version siterm/siterm-agent 1.6.7-pre2
+- **Debugger:** Chart version siterm/siterm-debugger 1.6.7-pre2
+- **Frontend:** Chart version siterm/siterm-fe 1.6.7-pre2
 
 ## SiteRM 1.6.5 Production Release
 
