@@ -163,6 +163,10 @@ def validateQosPause(config, inputDict):
         raise BadRequestError(f"Requested time must be between 1 and {maxruntime} seconds. Requested: {pausetime}")
     inputDict["time"] = pausetime
     inputDict["runtime"] = getUTCnow() + pausetime
+    reason = str(inputDict.get("reason", "")).strip()
+    if not reason or len(reason) > 255:
+        raise BadRequestError("qos-pause requires a reason (1-255 characters), shown in Agent and Frontend warnings.")
+    inputDict["reason"] = reason
 
 
 def validator(config, dbid, inputDict):

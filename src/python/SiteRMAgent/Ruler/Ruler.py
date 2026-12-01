@@ -17,7 +17,7 @@ from SiteRMAgent.Ruler.Components.Routing import Routing
 from SiteRMAgent.Ruler.Components.VInterfaces import VInterfaces
 from SiteRMAgent.Ruler.OverlapLib import OverlapLib
 from SiteRMLibs.BWService import BWService
-from SiteRMLibs.CustomExceptions import FailedGetDataFromFE
+from SiteRMLibs.CustomExceptions import QOS_PAUSED, FailedGetDataFromFE, ServiceWarning
 from SiteRMLibs.GitConfig import getGitConfig
 from SiteRMLibs.HTTPLibrary import Requests
 from SiteRMLibs.MainUtilities import (
@@ -173,8 +173,10 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
                 self.activeEnsure(actKey, actCall)
             # QoS Can be modified and depends only on Active
             self.activeNow = self.activeNew
+            qosPause = {}
             if not self.config.getboolean("agent", "noqos"):
-                if not self.qosPaused():
+                qosPause = self.qosPaused()
+                if not qosPause:
                     self.startqos()
             else:
                 self.logger.info("QoS is not configured to be applied")
@@ -182,6 +184,13 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
                 self.startdscp()
             else:
                 self.logger.info("DSCP is not configured to be applied")
+            if qosPause:
+                ex = ServiceWarning(
+                    f"QoS is paused until {qosPause.get('runtime')} (UTC epoch) by qos-pause debug request "
+                    f"from {qosPause.get('requestedby', 'unknown')}. Reason: {qosPause.get('reason', 'not provided')}"
+                )
+                ex.codes = [QOS_PAUSED]
+                raise ex
         else:
             self.logger.info("Agent is not configured to apply rules")
         self.logger.info("Ended function start")

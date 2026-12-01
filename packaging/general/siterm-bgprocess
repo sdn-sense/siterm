@@ -49,7 +49,6 @@ except (ImportError, ModuleNotFoundError):
     from SiteFE.Debugger.BackgroundRuns.Traceroute import Traceroute
     from SiteFE.Debugger.BackgroundRuns.TracerouteNet import TracerouteNet
 
-    QosPause = None  # Agent only
     WORKERTYPE = "FE"
 
 COMPONENT = "SiteRM-Background-Process-Runner"
@@ -94,7 +93,7 @@ class MyDaemon(Daemon):
             "traceroute": Traceroute,
             "traceroutenet": TracerouteNet,
         }
-        if QosPause:
+        if WORKERTYPE == "Agent":
             WORKERS["qos-pause"] = QosPause
         backgConfig = self.__getdebugconf()
         sitename = getSiteNameFromConfig(self.config)

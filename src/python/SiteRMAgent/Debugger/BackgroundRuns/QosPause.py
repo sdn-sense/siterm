@@ -24,6 +24,10 @@ class QosPause(BaseDebugAction):
 
     def main(self):
         """Report that QoS is paused until runtime"""
-        self.logMessage(f"QoS paused on {self.requestdict.get('hostname')} until {self.requestdict.get('runtime')} (UTC epoch). Cancel the request to resume earlier.")
+        self.logMessage(
+            f"QoS paused on {self.requestdict.get('hostname')} until {self.requestdict.get('runtime')} (UTC epoch) "
+            f"by {self.requestdict.get('requestedby', 'unknown')}. Reason: {self.requestdict.get('reason', 'not provided')}. "
+            "Cancel the request to resume earlier."
+        )
         self.jsonout["output"] = [f"QoS paused until {self.requestdict.get('runtime')}"]
         self.jsonout["exitCode"] = 0

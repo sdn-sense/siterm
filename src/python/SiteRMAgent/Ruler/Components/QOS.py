@@ -53,7 +53,6 @@ Date: 2021/01/20
 import filecmp
 import os
 import shutil
-import socket
 import tempfile
 
 from SiteRMLibs.CustomExceptions import (
@@ -63,7 +62,7 @@ from SiteRMLibs.CustomExceptions import (
 )
 from SiteRMLibs.ipaddr import getInterfaceSpeed
 from SiteRMLibs.MainUtilities import execute as executeCmd
-from SiteRMLibs.MainUtilities import getUTCnow
+from SiteRMLibs.MainUtilities import externalCommand, getUTCnow
 
 COMPONENT = "QOS"
 # Maps qos.shaping config value to the FireQOS interface direction keyword.
@@ -83,31 +82,33 @@ class QOS:
         self.qosparams = self.config.get("qos", "qos_params")
         self.classmax = self.config.get("qos", "class_max")
         self.qosTotals = []
-        self.qosPausedUntil = 0
+        self.qosPause = {}
+
+    @staticmethod
+    def fireqosActive():
+        """Return interfaces with FireQOS applied. fireqos status without an interface lists them on stdout."""
+        out, _err = externalCommand("fireqos status")
+        return out.split()
 
     def qosPaused(self):
-        """Return True while a qos-pause debug request is active for this host.
-        On pause start, clear FireQOS and empty fireqos.conf, so rules are re-applied once the pause ends."""
-        # Debugger runs requests for socket.getfqdn(), so pause lookup uses the same hostname.
+        """Return the active qos-pause request for this host, or an empty dict.
+        While paused, clear FireQOS only if it still has rules applied."""
         try:
-            out = self.getData(f"/api/{self.sitename}/debug?hostname={socket.getfqdn()}&state=active&action=qos-pause&details=True")
-            pausedUntil = max((int(item.get("requestdict", {}).get("runtime", 0)) for item in out), default=0)
+            out = self.getData(f"/api/{self.sitename}/debug?hostname={self.hostname}&state=active&action=qos-pause&details=True")
+            pauses = [item.get("requestdict", {}) for item in out]
+            self.qosPause = max(pauses, key=lambda req: int(req.get("runtime", 0)), default={})
         except FailedGetDataFromFE as ex:
             self.logger.warning(f"Failed to get qos-pause requests from FE. Keep previous pause state. Error: {ex}")
-            pausedUntil = self.qosPausedUntil
-        if pausedUntil <= getUTCnow():
-            if self.qosPausedUntil:
+        if int(self.qosPause.get("runtime", 0)) <= getUTCnow():
+            if self.qosPause:
                 self.logger.info("QoS pause finished. Re-applying QoS rules.")
-            self.qosPausedUntil = 0
-            return False
-        if not self.qosPausedUntil:
-            self.logger.info("QoS pause started. Clearing all FireQOS rules.")
+            self.qosPause = {}
+            return self.qosPause
+        activeIntfs = self.fireqosActive()
+        if activeIntfs:
+            self.logger.info(f"QoS is paused. Clearing FireQOS rules on {activeIntfs}.")
             executeCmd("fireqos clear_all_qos", self.logger)
-            with open("/etc/firehol/fireqos.conf", "w", encoding="utf-8"):
-                pass
-        self.qosPausedUntil = pausedUntil
-        self.logger.warning(f"QoS is paused by qos-pause debug request until {pausedUntil} (UTC epoch). Not applying QoS rules.")
-        return True
+        return self.qosPause
 
     def restartQos(self):
         """Restart QOS service"""
@@ -393,6 +394,10 @@ class QOS:
         if not filecmp.cmp(newFile, "/etc/firehol/fireqos.conf"):
             self.logger.info("QoS rules are not equal. putting new config file")
             shutil.move(newFile, "/etc/firehol/fireqos.conf")
+            self.restartQos()
+        elif os.path.getsize(newFile) and not self.fireqosActive():
+            self.logger.info("QoS rules are equal, but FireQOS has no rules applied. Restarting fireqos")
+            os.unlink(newFile)
             self.restartQos()
         else:
             self.logger.info("QoS rules are equal. NTD")
