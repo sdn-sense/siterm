@@ -355,6 +355,13 @@ def getactionkeys(config, action):
                 "required": not defaults.get("defaults", {}).get("onetime", None),
             },
         },
+        "qos-pause": {
+            "time": {
+                "description": "Seconds to pause QoS (FireQOS) on the Agent. Ruler skips QoS while the request is active and restores it once finished or cancelled.",
+                "default": defaults.get("deftime", None),
+                "required": not defaults.get("deftime", None),
+            },
+        },
     }
     if action not in actionkeys:
         raise HTTPException(

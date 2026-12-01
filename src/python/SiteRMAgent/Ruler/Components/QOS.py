@@ -53,11 +53,17 @@ Date: 2021/01/20
 import filecmp
 import os
 import shutil
+import socket
 import tempfile
 
-from SiteRMLibs.CustomExceptions import ConfigException, OverSubscribeException
+from SiteRMLibs.CustomExceptions import (
+    ConfigException,
+    FailedGetDataFromFE,
+    OverSubscribeException,
+)
 from SiteRMLibs.ipaddr import getInterfaceSpeed
 from SiteRMLibs.MainUtilities import execute as executeCmd
+from SiteRMLibs.MainUtilities import getUTCnow
 
 COMPONENT = "QOS"
 # Maps qos.shaping config value to the FireQOS interface direction keyword.
@@ -77,6 +83,31 @@ class QOS:
         self.qosparams = self.config.get("qos", "qos_params")
         self.classmax = self.config.get("qos", "class_max")
         self.qosTotals = []
+        self.qosPausedUntil = 0
+
+    def qosPaused(self):
+        """Return True while a qos-pause debug request is active for this host.
+        On pause start, clear FireQOS and empty fireqos.conf, so rules are re-applied once the pause ends."""
+        # Debugger runs requests for socket.getfqdn(), so pause lookup uses the same hostname.
+        try:
+            out = self.getData(f"/api/{self.sitename}/debug?hostname={socket.getfqdn()}&state=active&action=qos-pause&details=True")
+            pausedUntil = max((int(item.get("requestdict", {}).get("runtime", 0)) for item in out), default=0)
+        except FailedGetDataFromFE as ex:
+            self.logger.warning(f"Failed to get qos-pause requests from FE. Keep previous pause state. Error: {ex}")
+            pausedUntil = self.qosPausedUntil
+        if pausedUntil <= getUTCnow():
+            if self.qosPausedUntil:
+                self.logger.info("QoS pause finished. Re-applying QoS rules.")
+            self.qosPausedUntil = 0
+            return False
+        if not self.qosPausedUntil:
+            self.logger.info("QoS pause started. Clearing all FireQOS rules.")
+            executeCmd("fireqos clear_all_qos", self.logger)
+            with open("/etc/firehol/fireqos.conf", "w", encoding="utf-8"):
+                pass
+        self.qosPausedUntil = pausedUntil
+        self.logger.warning(f"QoS is paused by qos-pause debug request until {pausedUntil} (UTC epoch). Not applying QoS rules.")
+        return True
 
     def restartQos(self):
         """Restart QOS service"""

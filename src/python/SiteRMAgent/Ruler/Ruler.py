@@ -174,7 +174,8 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
             # QoS Can be modified and depends only on Active
             self.activeNow = self.activeNew
             if not self.config.getboolean("agent", "noqos"):
-                self.startqos()
+                if not self.qosPaused():
+                    self.startqos()
             else:
                 self.logger.info("QoS is not configured to be applied")
             if not self.config.getboolean("agent", "nodscp"):

@@ -148,6 +148,23 @@ def validateTcpdump(_config, inputDict):
     validateKeys(inputDict, ["interface"])
 
 
+def validateQosPause(config, inputDict):
+    """Validate qos-pause debug request. Pause ends (runtime) after time seconds."""
+    if inputDict.get("hostname", "undefined") == "undefined":
+        raise BadRequestError("qos-pause requires hostname of the Agent to pause QoS on.")
+    if "time" not in inputDict:
+        inputDict["time"] = config["MAIN"]["debuggers"][inputDict["type"]]["deftime"]
+    try:
+        pausetime = int(inputDict["time"])
+    except (TypeError, ValueError) as exc:
+        raise BadRequestError(f"Requested time {inputDict['time']} is not an integer.") from exc
+    maxruntime = config["MAIN"]["debuggers"][inputDict["type"]]["maxruntime"]
+    if pausetime <= 0 or pausetime > maxruntime:
+        raise BadRequestError(f"Requested time must be between 1 and {maxruntime} seconds. Requested: {pausetime}")
+    inputDict["time"] = pausetime
+    inputDict["runtime"] = getUTCnow() + pausetime
+
+
 def validator(config, dbid, inputDict):
     """Validate debug request"""
     debugType = inputDict.get("type", "")
@@ -171,6 +188,8 @@ def validator(config, dbid, inputDict):
         validateTransferClient(config, inputDict)
     elif debugType in ["iperf-server", "ethr-server", "fdt-server"]:
         validateTransferServer(config, inputDict)
+    elif debugType == "qos-pause":
+        validateQosPause(config, inputDict)
     else:
         raise BadRequestError(f"Debug type {debugType} not supported. Supported types: {config['MAIN']['debuggers'].keys()}")
     return inputDict
