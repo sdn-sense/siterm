@@ -355,18 +355,6 @@ def getactionkeys(config, action):
                 "required": not defaults.get("defaults", {}).get("onetime", None),
             },
         },
-        "qos-pause": {
-            "time": {
-                "description": "Seconds to pause QoS (FireQOS) on the Agent. Ruler skips QoS while the request is active and restores it once finished or cancelled.",
-                "default": defaults.get("deftime", None),
-                "required": not defaults.get("deftime", None),
-            },
-            "reason": {
-                "description": "Reason for pausing QoS (max 255 characters). Reported, with the requesting user, in Agent readiness and Frontend service warnings.",
-                "default": None,
-                "required": True,
-            },
-        },
     }
     if action not in actionkeys:
         raise HTTPException(
@@ -855,8 +843,6 @@ async def submitdebug(
     )
     try:
         inputDict = validator(deps["config"], dummyIns[2], item.request)
-        userInfo = deps["user"].get("user_info", {})
-        inputDict["requestedby"] = userInfo.get("preferred_username") or userInfo.get("sub", "unknown")
     except BadRequestError as exc:
         # Need to delete the dummy entry as validation failed
         deps["dbI"].delete("debugrequests", [["id", dummyIns[2]]])

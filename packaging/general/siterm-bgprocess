@@ -27,7 +27,6 @@ try:
     from SiteRMAgent.Debugger.BackgroundRuns.FdtServer import FdtServer
     from SiteRMAgent.Debugger.BackgroundRuns.IperfClient import IperfClient
     from SiteRMAgent.Debugger.BackgroundRuns.IperfServer import IperfServer
-    from SiteRMAgent.Debugger.BackgroundRuns.QosPause import QosPause
     from SiteRMAgent.Debugger.BackgroundRuns.RapidPing import RapidPing
     from SiteRMAgent.Debugger.BackgroundRuns.RapidPingNet import RapidPingNet
     from SiteRMAgent.Debugger.BackgroundRuns.TCPDump import TCPDump
@@ -93,8 +92,6 @@ class MyDaemon(Daemon):
             "traceroute": Traceroute,
             "traceroutenet": TracerouteNet,
         }
-        if WORKERTYPE == "Agent":
-            WORKERS["qos-pause"] = QosPause
         backgConfig = self.__getdebugconf()
         sitename = getSiteNameFromConfig(self.config)
         if sitename not in self.runThreads:

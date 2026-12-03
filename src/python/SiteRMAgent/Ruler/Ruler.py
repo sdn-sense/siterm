@@ -17,7 +17,7 @@ from SiteRMAgent.Ruler.Components.Routing import Routing
 from SiteRMAgent.Ruler.Components.VInterfaces import VInterfaces
 from SiteRMAgent.Ruler.OverlapLib import OverlapLib
 from SiteRMLibs.BWService import BWService
-from SiteRMLibs.CustomExceptions import QOS_PAUSED, FailedGetDataFromFE, ServiceWarning
+from SiteRMLibs.CustomExceptions import CONFIG_MISMATCH, FailedGetDataFromFE, ServiceWarning
 from SiteRMLibs.GitConfig import getGitConfig
 from SiteRMLibs.HTTPLibrary import Requests
 from SiteRMLibs.MainUtilities import (
@@ -173,10 +173,10 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
                 self.activeEnsure(actKey, actCall)
             # QoS Can be modified and depends only on Active
             self.activeNow = self.activeNew
-            qosPause = {}
+            qosStop = {}
             if not self.config.getboolean("agent", "noqos"):
-                qosPause = self.qosPaused()
-                if not qosPause:
+                qosStop = self.qosStopped()
+                if not qosStop:
                     self.startqos()
             else:
                 self.logger.info("QoS is not configured to be applied")
@@ -184,12 +184,12 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
                 self.startdscp()
             else:
                 self.logger.info("DSCP is not configured to be applied")
-            if qosPause:
+            if qosStop:
                 ex = ServiceWarning(
-                    f"QoS is paused until {qosPause.get('runtime')} (UTC epoch) by qos-pause debug request "
-                    f"from {qosPause.get('requestedby', 'unknown')}. Reason: {qosPause.get('reason', 'not provided')}"
+                    f"QoS is stopped site wide until {qosStop.get('endtime')} (UTC epoch) "
+                    f"by {qosStop.get('requestedby', 'unknown')}. Reason: {qosStop.get('reason', 'not provided')}"
                 )
-                ex.codes = [QOS_PAUSED]
+                ex.codes = [CONFIG_MISMATCH]
                 raise ex
         else:
             self.logger.info("Agent is not configured to apply rules")

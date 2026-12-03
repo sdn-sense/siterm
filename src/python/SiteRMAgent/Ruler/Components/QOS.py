@@ -82,7 +82,7 @@ class QOS:
         self.qosparams = self.config.get("qos", "qos_params")
         self.classmax = self.config.get("qos", "class_max")
         self.qosTotals = []
-        self.qosPause = {}
+        self.qosStop = {}
 
     @staticmethod
     def fireqosActive():
@@ -90,25 +90,23 @@ class QOS:
         out, _err = externalCommand("fireqos status")
         return out.split()
 
-    def qosPaused(self):
-        """Return the active qos-pause request for this host, or an empty dict.
-        While paused, clear FireQOS only if it still has rules applied."""
+    def qosStopped(self):
+        """Return the QoS stop in effect for the site, or an empty dict.
+        While stopped, clear FireQOS only if it still has rules applied."""
         try:
-            out = self.getData(f"/api/{self.sitename}/debug?hostname={self.hostname}&state=active&action=qos-pause&details=True")
-            pauses = [item.get("requestdict", {}) for item in out]
-            self.qosPause = max(pauses, key=lambda req: int(req.get("runtime", 0)), default={})
+            self.qosStop = self.getData(f"/api/{self.sitename}/qosstop")
         except FailedGetDataFromFE as ex:
-            self.logger.warning(f"Failed to get qos-pause requests from FE. Keep previous pause state. Error: {ex}")
-        if int(self.qosPause.get("runtime", 0)) <= getUTCnow():
-            if self.qosPause:
-                self.logger.info("QoS pause finished. Re-applying QoS rules.")
-            self.qosPause = {}
-            return self.qosPause
+            self.logger.warning(f"Failed to get QoS stop from FE. Keep previous state. Error: {ex}")
+        if int(self.qosStop.get("endtime", 0)) <= getUTCnow():
+            if self.qosStop:
+                self.logger.info("QoS stop finished. Re-applying QoS rules.")
+            self.qosStop = {}
+            return self.qosStop
         activeIntfs = self.fireqosActive()
         if activeIntfs:
-            self.logger.info(f"QoS is paused. Clearing FireQOS rules on {activeIntfs}.")
+            self.logger.info(f"QoS is stopped site wide. Clearing FireQOS rules on {activeIntfs}.")
             executeCmd("fireqos clear_all_qos", self.logger)
-        return self.qosPause
+        return self.qosStop
 
     def restartQos(self):
         """Restart QOS service"""

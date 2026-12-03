@@ -531,10 +531,6 @@ class GitConfig:
                         "maxruntime": 86400,
                         "defaults": {"onetime": True},
                     },
-                    "qos-pause": {
-                        "deftime": 3600,
-                        "maxruntime": 86400,
-                    },
                 },
                 "prefixes": {
                     "mrs": "http://schemas.ogf.org/mrs/2013/12/topology#",
