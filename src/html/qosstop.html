@@ -24,16 +24,16 @@
                 </div>
                 <div class="row" id="maindiv">
                     <div class="col-md-12" id="alertsmain"></div>
-                    <div class="row col-md-12 border border-primary mb-3">
+                    <div class="row col-md-12 border border-primary mb-3 py-3">
                         <div class="row col-md-12">
                             <h3 class="h3">Current state</h3>
                         </div>
-                        <div class="col" id="qosstopstate">Loading...</div>
-                        <div class="col">
+                        <div class="col d-flex align-items-center" id="qosstopstate">Loading...</div>
+                        <div class="col-auto d-flex align-items-center">
                             <button class="btn btn-danger" id="removebtn" onclick="removeStop(); return false" disabled="">Remove QoS Stop</button>
                         </div>
                     </div>
-                    <div class="row col-md-12 border border-primary">
+                    <div class="row col-md-12 border border-primary py-3">
                         <div class="row col-md-12">
                             <h3 class="h3">Record a QoS Stop</h3>
                         </div>
@@ -58,7 +58,7 @@
                                 </div>
                                 <div class="form-group">
                                     <label for="f0_runtime">Duration (seconds, max 86400)</label>
-                                    <input class="form-control" type="number" id="f0_runtime" name="runtime" min="1" max="86400" value="86400" required="" />
+                                    <input class="form-control" type="number" id="f0_runtime" name="runtime" min="1" max="86400" value="3600" required="" />
                                 </div>
                                 <input type="submit" class="btn btn-primary" value="Submit" />
                             </form>
