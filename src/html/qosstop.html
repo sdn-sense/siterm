@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link href="assets/css/bootstrap.css" rel="stylesheet" />
+    <link href="assets/css/custom.css" rel="stylesheet" />
+    <title>Site-RM: QoS Stop</title>
+</head>
+
+<body>
+    <div id="header-slot"></div>
+    <div class="container-fluid">
+        <div class="row">
+            <nav id="sidebarMenu" class="col-md-3 col-lg-2 d-md-block bg-light sidebar collapse">
+                <div class="position-sticky pt-3">
+                    <div id="sidebar-slot"></div>
+                </div>
+            </nav>
+            <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+                <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+                    <h1 class="h2">QoS Stop</h1>
+                </div>
+                <div class="row" id="maindiv">
+                    <div class="col-md-12" id="alertsmain"></div>
+                    <div class="row col-md-12 border border-primary mb-3 py-3">
+                        <div class="row col-md-12">
+                            <h3 class="h3">Current state</h3>
+                        </div>
+                        <div class="col d-flex align-items-center" id="qosstopstate">Loading...</div>
+                        <div class="col-auto d-flex align-items-center">
+                            <button class="btn btn-danger" id="removebtn" onclick="removeStop(); return false" disabled="">Remove QoS Stop</button>
+                        </div>
+                    </div>
+                    <div class="row col-md-12 border border-primary py-3">
+                        <div class="row col-md-12">
+                            <h3 class="h3">Record a QoS Stop</h3>
+                        </div>
+                        <div class="col">
+                            Description: Stops QoS (FireQOS) on every Agent of the site. Admin only.
+                            <br />
+                            Agents clear their FireQOS rules on their next run and reapply them once
+                            the stop expires or is removed. Removing QoS removes the bandwidth
+                            guarantees of every active request at this site, so keep the window short.
+                        </div>
+                        <div class="col">
+                            <form onsubmit="submitForm('f0'); return false" id="f0" name="f0" method="POST">
+                                <div class="form-group">
+                                    <label for="f0_sitename">Select Site</label>
+                                    <select class="form-control" id="f0_sitename" name="sitename" required="">
+                                        <option value="">Choose a site</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="f0_reason">Reason</label>
+                                    <input class="form-control" type="text" id="f0_reason" name="reason" maxlength="255" placeholder="Why QoS is being stopped" required="" />
+                                </div>
+                                <div class="form-group">
+                                    <label for="f0_runtime">Duration (seconds, max 86400)</label>
+                                    <input class="form-control" type="number" id="f0_runtime" name="runtime" min="1" max="86400" value="3600" required="" />
+                                </div>
+                                <input type="submit" class="btn btn-primary" value="Submit" />
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+    <span class="border" style="width: 100%"></span>
+    <script src="assets/js/jquery.min.js"></script>
+    <script src="assets/js/bootstrap.bundle.js"></script>
+    <script src="assets/js/bootstrap.js"></script>
+    <script src="assets/js/main.js"></script>
+    <script src="assets/js/bootstrap-html.js"></script>
+    <script src="assets/js/page/qosstop.js"></script>
+</body>
+
+</html>

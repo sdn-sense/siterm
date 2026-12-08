@@ -55,9 +55,14 @@ import os
 import shutil
 import tempfile
 
-from SiteRMLibs.CustomExceptions import ConfigException, OverSubscribeException
+from SiteRMLibs.CustomExceptions import (
+    ConfigException,
+    FailedGetDataFromFE,
+    OverSubscribeException,
+)
 from SiteRMLibs.ipaddr import getInterfaceSpeed
 from SiteRMLibs.MainUtilities import execute as executeCmd
+from SiteRMLibs.MainUtilities import externalCommand, getUTCnow
 
 COMPONENT = "QOS"
 # Maps qos.shaping config value to the FireQOS interface direction keyword.
@@ -77,6 +82,31 @@ class QOS:
         self.qosparams = self.config.get("qos", "qos_params")
         self.classmax = self.config.get("qos", "class_max")
         self.qosTotals = []
+        self.qosStop = {}
+
+    @staticmethod
+    def fireqosActive():
+        """Return interfaces with FireQOS applied. fireqos status without an interface lists them on stdout."""
+        out, _err = externalCommand("fireqos status")
+        return out.split()
+
+    def qosStopped(self):
+        """Return the QoS stop in effect for the site, or an empty dict.
+        While stopped, clear FireQOS only if it still has rules applied."""
+        try:
+            self.qosStop = self.getData(f"/api/{self.sitename}/qosstop")
+        except FailedGetDataFromFE as ex:
+            self.logger.warning(f"Failed to get QoS stop from FE. Keep previous state. Error: {ex}")
+        if int(self.qosStop.get("endtime", 0)) <= getUTCnow():
+            if self.qosStop:
+                self.logger.info("QoS stop finished. Re-applying QoS rules.")
+            self.qosStop = {}
+            return self.qosStop
+        activeIntfs = self.fireqosActive()
+        if activeIntfs:
+            self.logger.info(f"QoS is stopped site wide. Clearing FireQOS rules on {activeIntfs}.")
+            executeCmd("fireqos clear_all_qos", self.logger)
+        return self.qosStop
 
     def restartQos(self):
         """Restart QOS service"""
@@ -362,6 +392,10 @@ class QOS:
         if not filecmp.cmp(newFile, "/etc/firehol/fireqos.conf"):
             self.logger.info("QoS rules are not equal. putting new config file")
             shutil.move(newFile, "/etc/firehol/fireqos.conf")
+            self.restartQos()
+        elif os.path.getsize(newFile) and not self.fireqosActive():
+            self.logger.info("QoS rules are equal, but FireQOS has no rules applied. Restarting fireqos")
+            os.unlink(newFile)
             self.restartQos()
         else:
             self.logger.info("QoS rules are equal. NTD")

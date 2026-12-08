@@ -17,7 +17,7 @@ from SiteRMAgent.Ruler.Components.Routing import Routing
 from SiteRMAgent.Ruler.Components.VInterfaces import VInterfaces
 from SiteRMAgent.Ruler.OverlapLib import OverlapLib
 from SiteRMLibs.BWService import BWService
-from SiteRMLibs.CustomExceptions import FailedGetDataFromFE
+from SiteRMLibs.CustomExceptions import CONFIG_MISMATCH, FailedGetDataFromFE, ServiceWarning
 from SiteRMLibs.GitConfig import getGitConfig
 from SiteRMLibs.HTTPLibrary import Requests
 from SiteRMLibs.MainUtilities import (
@@ -173,14 +173,24 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
                 self.activeEnsure(actKey, actCall)
             # QoS Can be modified and depends only on Active
             self.activeNow = self.activeNew
+            qosStop = {}
             if not self.config.getboolean("agent", "noqos"):
-                self.startqos()
+                qosStop = self.qosStopped()
+                if not qosStop:
+                    self.startqos()
             else:
                 self.logger.info("QoS is not configured to be applied")
             if not self.config.getboolean("agent", "nodscp"):
                 self.startdscp()
             else:
                 self.logger.info("DSCP is not configured to be applied")
+            if qosStop:
+                ex = ServiceWarning(
+                    f"QoS is stopped site wide until {qosStop.get('endtime')} (UTC epoch) "
+                    f"by {qosStop.get('requestedby', 'unknown')}. Reason: {qosStop.get('reason', 'not provided')}"
+                )
+                ex.codes = [CONFIG_MISMATCH]
+                raise ex
         else:
             self.logger.info("Agent is not configured to apply rules")
         self.logger.info("Ended function start")

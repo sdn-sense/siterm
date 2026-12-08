@@ -309,6 +309,19 @@ class DeltaIdempotency(Base):
     response = Column(LONGTEXT, nullable=True)
 
 
+class QoSStop(Base):
+    """QoSStop table: site wide QoS ground stop recorded by an admin."""
+
+    __tablename__ = "qosstop"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    sitename = Column(String(255), nullable=False)
+    reason = Column(String(255), nullable=False)
+    requestedby = Column(String(255), nullable=False)
+    insertdate = Column(Integer, nullable=False)
+    endtime = Column(Integer, nullable=False)
+
+
 class DBVersion(Base):
     """DBVersion table."""
 
@@ -406,6 +419,7 @@ REGISTRY = {
     "instancestartend": InstanceStartEnd,
     "deltasusertracking": DeltaUserTracking,
     "deltaidempotency": DeltaIdempotency,
+    "qosstop": QoSStop,
     "dbversion": DBVersion,
     "users": User,
     "refresh_tokens": RefreshToken,

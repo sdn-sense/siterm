@@ -46,3 +46,7 @@ IDEMPOTENCY_STALE_TIMEOUT = 300
 DELTA_REMOVE_TIMEOUT = 3600
 # Mark BGP monitoring data as stale if not updated for 70 minutes (hourly cycle + margin)
 BGP_MONITORING_DOWN_TIMEOUT = 4200
+# Time a site wide QoS stop stays in effect unless a shorter runtime is requested (24 hours)
+QOS_STOP_DEFAULT = 86400
+# Longest a site wide QoS stop can be requested for (24 hours)
+QOS_STOP_MAX = 86400
