@@ -669,7 +669,9 @@ class ConflictChecker(Timing, BWService):
         # VSW, Kube and SinglePort Cleanup
         for key in ["vsw", "kube", "singleport"]:
             for subnet, subnetdict in activeConfig.get(key, {}).items():
-                if self._ended(subnetdict):
+                # Portless entries (only _params) are dead too: a reduction can drop ports and lifetime but keep
+                # providesSubnet, and PolicyService then gives the empty entry a fresh default lifetime.
+                if not any(hkey != "_params" for hkey in subnetdict) or self._ended(subnetdict):
                     cleaned.append(subnet)
                     newconf[key].pop(subnet, None)
                     # Entries with no ports left have no host keys, so match mapping by subnet on every host.

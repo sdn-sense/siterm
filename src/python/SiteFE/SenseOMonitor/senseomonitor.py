@@ -224,9 +224,8 @@ def classifyDriver(entry, modelTime, now):
     if not updated or now - updated > DRIVER_STALE:
         return DRIVER_DOWN, f"{detail}, not refreshed by the orchestrator for {(now - updated) // 60 if updated else 'unknown'} min"
     problems = [detail] if health != "HEALTHY" or errors else []
-    if modelTime and not version:
-        problems.append("the orchestrator has no model version of this site")
-    elif modelTime and modelTime - version > MODEL_LAG:
+    # The orchestrator leaves "version" empty between model pulls while its own probe says HEALTHY, so only a present, old version counts.
+    if modelTime and version and modelTime - version > MODEL_LAG:
         problems.append(f"the orchestrator model is {(modelTime - version) // 60} min older than SiteRM's newest model")
     return (DRIVER_DEGRADED, "; ".join(problems)) if problems else (DRIVER_UP, detail)
 
