@@ -1,100 +1,101 @@
-## SiteRM 1.6.7-pre2 Pre-Production Release
+## SiteRM 1.6.7-pre3 Pre-Production Release
 
-Changes since `1.6.5` (2026-11-02 → 2026-11-30), across `siterm` and related repositories.
+Changes since `1.6.7-pre2` (2026-11-30 → 2026-12-13), across `siterm` and related repositories. Most of this release is container image security work: every image moves to Python 3.13, the Agent and Debugger get Ubuntu 24.04 and 26.04 images, and the Ubuntu images no longer ship a compiler or kernel headers.
+
+### 🔐 Security and Container Images
+
+**Python 3.13 in every image**
+- Frontend, Agent and Debugger run SiteRM on Python 3.13: from AppStream on EL, from the deadsnakes PPA on Ubuntu. The distro `/usr/bin/python3` stays for `dnf` and `apt`; `/usr/local/bin/python3` points to 3.13 and comes first in `PATH`.
+- OS packages are upgraded at build time, and the OSG CA certificates package is 1.149.
+- The EL9 Agent base image was built `FROM almalinux:10` by mistake. It is now built from `almalinux:9`.
+- The `fetch-crl` cron jobs no longer hard-code `/usr/sbin/fetch-crl`; on EL10 it lives in `/usr/bin`, so CRLs were not refreshed there.
+
+**New Agent and Debugger images for Ubuntu 24.04 (`u24`) and 26.04 (`u26`)**
+- Agent images: `el9`, `el10`, `u22`, `u24`, `u26`. Debugger images: `el10`, `u24`, `u26`.
+- The build workflows now build every OS variant that has a Dockerfile.
+
+**Ubuntu images built in two stages**
+- The Ubuntu Agent and Debugger Dockerfiles compile everything (iprange, firehol, Python packages with C extensions) in a build stage that has gcc and the `-dev` packages. The runtime image gets the results plus the runtime libraries they link to, and nothing else.
+- This removes `linux-libc-dev` from the images. Its kernel header CVEs were every CRITICAL and nearly every HIGH finding Trivy reported on the Ubuntu images. Nothing in the running container uses those headers, but the findings buried the ones that matter.
+- `alien`, needed only to turn the OSG CA rpm into a deb, runs in its own stage. Kept in the image, it pulled in `libtool` and `libc6-dev`, and with them `linux-libc-dev` again.
+- `apt-get install` uses `--no-install-recommends`, and `wget` is gone from the Ubuntu images (`curl` stays).
+- Trivy on test builds of the `u24` Agent: CRITICAL 41 → 0, HIGH 542 → 1, misconfigurations 5 → 0. The `u26` Agent: CRITICAL 24 → 0, HIGH 416 → 1.
+
+**Go tools rebuilt with current Go**
+- Frontend: `apache_exporter` is built from the pinned 1.1.3 source with Go 1.27, instead of the v1.0.10 binary that was checked into the repository.
+- Debugger: `ethr` is built from a pinned master commit with Go 1.27. Its last release (v1.0.0, 2020) was built with Go 1.13.
+
+**FDT runs with `-noupdates`**
+- `SiteRMAgent/Debugger/BackgroundRuns/FdtClient.py`, `FdtServer.py`: without it every FDT client and server run asked the GitHub releases API for updates and parsed the reply with the `org.json` copy inside `fdt.jar` 0.27.0 (CVE-2022-45688, CVE-2023-5072). That was the only use of `org.json` in FDT, and a container should not update `/opt/fdt.jar` itself. Trivy still reports these CVEs until FDT 0.27.1 is released and the Debugger images pick it up.
+
+**OpenTelemetry 1.46**
+- Agent and Frontend requirements move to `opentelemetry-api`, `-sdk` and `-exporter-otlp` 1.46.1 and the FastAPI and logging instrumentation 0.67b1.
+
+**Scheduled image scans**
+- New workflow `trivy-scan.yml` scans the published `dev` images every 6 hours and opens a GitHub issue for new HIGH or CRITICAL vulnerabilities that have a fixed version. A finding listed in any `trivy` issue, open or closed, is not reported again.
+- `siterm-startup/helpers/trivy-scan.sh` runs the same scan locally (`-t TAG`, or image names to scan local builds). Each severity column of the summary reads `VULN/FIXABLE`, so findings with no fix yet are visible at a glance. Misconfiguration checks cover only our own Dockerfile; test fixtures shipped inside pip packages are no longer reported. Running as root is recorded as accepted in `helpers/trivy-ignore.yaml`, with the reason.
+- Findings that remain and cannot be fixed on our side: `setuptools` 70.3.0 (pip bundles its `pkg_resources`, the installed setuptools is 84.2.1), the Java libraries inside `fdt.jar` 0.27.0, and Ubuntu Wireshark and `pebble` CVEs that Ubuntu has not fixed yet.
 
 ### 🚀 New Features
 
-**Agent QoS: choose which direction is shaped (`qos.shaping`)**
-- `SiteRMAgent/Ruler/Components/QOS.py`, `SiteRMLibs/GitConfig.py`: the Agent `qos` section takes a new optional `shaping` key: `bidirectional` (default, same as before), `ingress` or `egress`. It applies to both L2 VLAN shaping (FireQOS `interface vlan.X … bidirectional|input|output`) and L3 RST shaping (only the matching `interface46 … input|output` blocks are written). Any other value is a configuration error that stops the Agent Ruler from starting (no rules are applied); `rm-configs` validation rejects it.
-- `egress` writes no ingress shaping, so FireQOS adds no `ingress` qdisc and no IFB redirect on the VLAN interface. Use it on hosts where another tool needs a `clsact` qdisc on the same interface, such as SciTags `flowd-go` packet marking, which cannot start while an `ingress` qdisc is present.
-
-```yaml
-qos:
-  policy: hostlevel
-  shaping: egress   # bidirectional (default) | ingress | egress
-  qos_params: "mtu 9000 mpu 9000 quantum 200000 burst 300000 cburst 300000 qdisc sfq balanced"
-  class_max: true
-```
-
-**`siterm-traffic-map`: per-port capacity and reservation report (Frontend)**
-- New read-only Frontend command (installed with the Frontend package). For every switch and host port it lists capacity, reservable capacity, bandwidth used by running reservations (all QoS types, like the delta admission check), the `guaranteedCapped` part, what is still available and free VLANs, followed by the active requests using each port. L3 (rst) services are listed per device.
-- Flags `UNKNOWN-PORT`, `NO-CAPACITY`, `OVERSUBSCRIBED`, `BAD-RATE` and `STALE` (host agent has not reported recently) point out ports needing attention.
-- Options: `--device <name>`, `--used-only`, `--at <epoch|ISO-8601>` to evaluate scheduled reservations at another time, and `--json` for the full report. It only reads the database, local configuration and host reports.
-
-**SenseOMonitor: the Frontend checks its own SENSE-O instances (new daemon)**
-- `SiteFE/SenseOMonitor/senseomonitor.py` (new), `SiteRMLibs/SenseOClient.py` (new): a new Frontend daemon compares what SiteRM has active with what each logged-in SENSE-O orchestrator reports. It is optional and idle until a login is stored. It only reads from SENSE-O and only raises warnings; it never fails the Frontend service.
-- **Login:** `siterm-sense-login login|status|logout` (also `sense-login` in `siterm-fe-helper`) runs the Keycloak device flow with the public `sense-cli` client: approve the printed code in a browser, no password or client secret is stored. Access and refresh tokens are stored encrypted (Fernet, key derived from `MARIA_DB_PASSWORD`) in the new `senseotokens` table, and refreshed and rotated by the monitor. `status` never prints tokens; `logout` revokes the refresh token and deletes the row. API and issuer URLs must be `https`.
-- **Checks, every 10 minutes per orchestrator:**
-  - *SiteRM driver:* UP, DEGRADED, DOWN, DISABLED or NOT REGISTERED, taken from the orchestrator's driver list (status, health, errors, last refresh, and how far its model of this site trails SiteRM's newest model).
-  - *Instances:* every instance UUID found in SiteRM's active deltas is looked up at the orchestrator. A missing, unknown or failed instance is reported. Stability, requestor, creation time, provisioned/drifted/locked/archived flags and the request are stored.
-  - *Manifest:* an all-hops manifest (ports, VLANs, MACs, addresses) of each provisioned instance, refreshed every 6 hours or when the instance changes.
-  - *isAlias and VLAN consistency (hourly):* every isAlias link of this site's ports in the orchestrator model must be answered by the peer, and both ports must have overlapping VLAN ranges.
-- **Reporting:** a finding becomes a SiteRM service warning after it was seen in 5 runs in a row, and clears when it goes away. New error codes `-124` to `-132` (`SENSEO_AUTH_FAILED`, `SENSEO_API_ERROR`, `SENSEO_INSTANCE_MISMATCH`, `SENSEO_ISALIAS_MISMATCH`, `SENSEO_ISALIAS_PORT_MISSING`, `SENSEO_VLAN_NO_OVERLAP`, `SENSEO_DRIVER_DOWN`, `SENSEO_DRIVER_DISABLED`, `SENSEO_DRIVER_DEGRADED`). Results are kept in the new `senseomonitor` table and cleaned by `DBCleaner`.
-- **`siterm-fe-helper print-senseo` / `print-senseo-full`:** print the stored logins (no tokens), the driver state as the orchestrator sees it, and each instance with state, stability, requestor and request. `print-senseo-full` adds the full manifest per instance.
-
-**`siterm-qos`: Layer 3 QoS inside one pod or network namespace (Agent package)**
-- `packaging/siterm-qos/` (new, installed with the Agent package): one Python file that logs in to the Frontend and shapes Layer 3 traffic in the network namespace it runs in, for example an XRootD pod on a Multus interface. It does not need a SiteRM Agent in the container. `siterm-qos --dry-run` prints the `tc` commands and changes nothing.
-
-**Topology diagram improvements**
-- **Down links:** a link whose switch port reports down is drawn as a red dotted "down" line (also in the legend and link cards), even when the switch still reports the configured speed. A port-channel ring now counts its members by state, e.g. `3 x 100G, 1 x down`. An unknown port state is not shown as down.
-- **LAN node per switch:** every configured switch port without a switch, host or WAN peer (and not in `ports_ignore`) is now linked to a `lan-<switch>` node, so the diagram shows all configured ports. Ports already in use, including port-channels and their members, are excluded. LAN nodes follow the switch filter and the active path filter like WAN peers.
-- **Bond member speed:** the Agent now reports the link speed of each LLDP neighbour interface. Host-to-switch links on bond members (which are not listed in the Agent `interfaces`) use it instead of showing an unknown speed.
-- **Virtual WAN ports:** WAN links configured on a virtual port name (e.g. `Ethernet1/12/1-wc362`) read speed, state and port-channel members from its `realportname`.
-- **Site node type:** `ArchifyTopology` accepts a `site` device type (drawn as one node per site), used by the multi-site topology page in `autogole-monitoring`. A site's own `topology.json` never contains one.
+**QoS Stop: pause Agent QoS for the whole site (Frontend, admin only)**
+- `SiteFE/REST/QoSStop.py` (new), `qosstop.html` (new): the web UI has a new **Admin → QoS Stop** page, backed by `/api/{sitename}/qosstop`. `GET` returns the stop in effect (any reader); `POST` records one and `DELETE` removes it (admin only).
+- `POST` takes a `reason` (required, up to 255 characters) and a `runtime` in seconds (default and maximum 86400, 24 hours). A new stop replaces the one in effect. Stops are kept in the new `qosstop` table with who requested them.
+- `SiteRMAgent/Ruler/Ruler.py`, `Components/QOS.py`: Agents check the stop on every Ruler run. While it is in effect, the Agent clears FireQOS (`fireqos clear_all_qos`) if it still has rules applied, applies no QoS, and reports a service warning with the end time, requester and reason (new error code `-133`, `CONFIG_MISMATCH`). When the stop expires or is deleted, the Agent applies QoS again on its next run. If the Frontend cannot be reached, the Agent keeps its previous state.
+- The Agent now also restarts FireQOS when its rules file is unchanged but FireQOS has no rules applied, for example after a stop ends or after someone cleared FireQOS by hand.
 
 ### 🐛 Bug Fixes
 
-**Virtual ports (`realportname`) in delta validation, provisioning and state reporting**
-- The model refers to a virtual port such as `Ethernet23/1-wc411` by its sanitized name, which did not match the configured port name. As a result:
-  - VLAN range checks used the physical port's or the device's VLAN range instead of the virtual port's `vlan_range_list`;
-  - the `isAlias` consistency check was skipped;
-  - provisioning could not map the port back to its `realportname`;
-  - network status reported for the physical port was not recorded on the virtual port's delta.
-- `SiteFE/PolicyService/deltachecks.py`, `policyService.py`, `SiteRMLibs/Backends/main.py`: port configuration is now matched by either the raw or the sanitized name, and device ports are mapped back to the virtual ports that use them.
+**Active deltas kept empty subnet entries for up to 90 days**
+- `SiteFE/PolicyService/deltachecks.py`: a reduction can remove every port, tag and the lifetime of a subnet while the `providesSubnet` triple stays in the model. PolicyService then re-created the entry with only its parameters, marked it deactivated and gave it a new default lifetime, so the expiry cleanup kept it for the full default window (90 days on prpdev). `checkActiveConfig` now drops `vsw`, `kube` and `singleport` entries that have no host keys, together with their `SubnetMapping`, so LookUpService stops adding them back.
 
-**Layer 3 QoS: requests with several prefixes, and per-host shares**
-- `SiteRMAgent/Ruler/OverlapLib.py`, `Components/QOS.py`, `Components/Routing.py`, `Components/DSCP.py`: the Frontend stores the `routeFrom` and `routeTo` prefixes of a Layer 3 request as a list, and the Agent read them as a single string (`getPrefixes` now accepts a list or a comma separated string). A request with several prefixes did not match the host's addresses, so the Agent configured no routing rule, QoS class or DSCP marking for it.
-- Destination prefixes are now kept as a sorted list and every prefix gets its own `ip -6 rule` (add and delete) and DSCP entry. A route with several prefixes on one interface counts its bandwidth once, and the received request data is no longer changed in place while merging.
-- Fairshare: the per-host ratio never goes above 1 when the Frontend total does not include the host. Shares of a master interface are scaled down together, once, only when they do not fit (`_fitToInterface`). Before, each share was reduced on its own, which cut shares on hosts with several address ranges. The class maximum with `class_max` is never below the sum of all committed rates, and totals are counted per master interface for L3.
+**SenseOMonitor: no false "no model version" warning**
+- `SiteFE/SenseOMonitor/senseomonitor.py`: the orchestrator leaves the model `version` empty between model pulls while its own probe reports HEALTHY. Only a present, old version now counts as the orchestrator's model lagging behind.
 
 ### ⚠️ Breaking / Upgrade Notes
 
-- **`qos.shaping`** is optional; without it Agents shape both directions as before. When a site changes it, the Agent rewrites `/etc/firehol/fireqos.conf` and restarts FireQOS once (`clear_all_qos` + `start`), which removes the old ingress qdisc and IFB redirect.
-- **Agent upgrade needed for bond member speeds:** the speed comes from the Agent's LLDP report, so it appears only after the host Agent is upgraded to 1.6.7-pre2.
-- **Topology data:** down links, LAN nodes and virtual WAN port speeds appear once SNMPMonitoring regenerates `topology.json` after the Frontend upgrade.
-- **Junos speeds:** Junos port speeds appear after the Frontend image picks up the updated `sense.junos` collection (see below).
-- **SENSE-O monitoring is opt-in:** after the Frontend upgrade run `siterm-sense-login login` (or `sense-login` in `siterm-fe-helper`) once per orchestrator. Without a login `SenseOMonitor` does nothing. If `MARIA_DB_PASSWORD` changes, stored logins cannot be decrypted and need a new login.
-- **Database:** two new tables, `senseotokens` and `senseomonitor`, are created on the next Frontend start. No changes to existing tables. No new dependencies.
-- **Agent upgrade needed for the Layer 3 QoS fixes:** they are in the Agent Ruler, so hosts need 1.6.7-pre2 to match requests with several prefixes.
-- The Frontend split published as Helm charts `1.6.6-pre1`/`1.6.6-pre2` on 2026-11-10 was reverted and is **not** part of this release. Version `1.6.6` is skipped so those chart versions are not reused; sites that tried them should move to `1.6.7-pre2`.
+- **No more date tags:** images are no longer pushed with a `-<YYYYMMDD>` suffix (`pre-20261130-el10` and similar). Use the release tag, e.g. `pre-el10`, or `latest`.
+- **EL9 and U22 Agent images are close to end of support.** They are still built, but new installs should use `el10`, `u24` or `u26`, and existing EL9 and U22 hosts should plan to move.
+- **Frontend Ansible:** with Python 3.13 the Frontend image installs current Ansible (`ansible-core` 2.22.1, `ansible` 15.1.0 in the `dev` image). Sites with their own playbooks or extra collections in the Frontend should test them.
+- **Database:** one new table, `qosstop`, is created on the next Frontend start. No changes to existing tables.
+- **QoS Stop needs 1.6.7-pre3 Agents.** Older Agents do not check the stop and keep applying QoS.
+- **Ubuntu images:** there is no compiler in the Agent and Debugger images any more. Anything that builds or `pip install`s packages with C extensions inside a running container no longer works there; add it to the image build instead.
 
 ### 🔗 Related Repository Changes
 
-**Monitoring (`autogole-monitoring`)**
-- `siterm-topology` sidecar: new combined all-sites topology page (`/global-topology`, `?view=network|full`) with its own dashboard and a Home dashboard panel. Sites start collapsed into one node each; click a site to expand it. The page is built in the background from each site's `topo/gettopology` and reuses SiteRM's diagram builder, so it needs a SiteRM version with the `site` node type.
-- Grafana topology panels: clicking a device or link opens a static details panel (device type and status, upstream/downstream reach, neighbours, physical links and port-channels). Grafana does not run scripts in proxied pages, so these panels are built without them.
-- `oidcgen`: replaces a site's cached token after 3 consecutive HTTP 401 responses (e.g. after the Frontend's signing keys change), instead of reusing it until it expires.
-- Blackbox exporter: probe modules for `NRM_SC26`; dashboard refresh across sites.
+**Container images (`siterm-startup`)**
+- All the image changes listed under Security and Container Images: Python 3.13, `u24`/`u26` Dockerfiles, two-stage Ubuntu builds, Go tool rebuilds, no date tags in `docker-hub-upload.sh`, and `helpers/trivy-scan.sh` with `helpers/trivy-ignore.yaml`.
 
-**Device collections**
-- `sense.junos`: port speed is now reported as `bandwidth`, the key SiteRM reads for every vendor. Junos port speeds previously showed as unknown.
-- `sense.cisconx9`: BGP summary parsing failed because `run_commands()` already returns the JSON reply parsed; both parsed and raw replies are now accepted.
+**Helm charts (`helm-charts`)**
+- `siterm-agent`: `osrelease` lists `el9`, `el10`, `u22`, `u24` and `u26`, with `el10`, `u24` or `u26` recommended. The default stays `el10`.
+
+**Monitoring (`autogole-monitoring`)**
+- New Grafana dashboard: Traffic Between Endpoints.
+- Prometheus scrapes the `sense-iop` model summary for the DMM and keeps the `sense_model_*` metrics.
+- XRootD monitoring: new site `T2_US_Nebraska` with 3 endpoints; `xrootd-mon` sleeps at least 30 seconds between cycles, so a slow cycle no longer spins the CPU.
+- Helm deployment: a global `nodeSelector` can be set in `values.yaml`.
+- SC26 probes removed from the Prometheus configuration.
+- `h11>=0.16.0` pinned in `requirements.txt` to avoid a known vulnerability (Snyk).
 
 **Documentation (`sdn-sense.github.io`)**
-- New L3 deployment example for 8 storage servers behind one `/60`, with a single gateway model and a per-`/64` routing-table model.
+- New blog post on SenseOMonitor, and the site text was revised throughout.
 
-> `siterm-startup`, `nsi-snmpmon`, `ansible-templates` and `sense-o-py-client` had no changes in this period. Site-specific configuration repositories (`rm-configs`, `helm-deployments`) are excluded as they carry per-site data.
+> `nsi-snmpmon`, `ansible-templates`, `sense-o-py-client` and the device collections had no changes in this period. Site-specific configuration repositories (`rm-configs`, `helm-deployments`) are excluded as they carry per-site data.
 
 ### 🔧 Supported OS Releases
 
 - **Frontend (x86_64)**
   - EL9
 - **Agent (x86_64)**
-  - EL9
+  - EL9 *(close to end of support)*
   - EL10 **Default for release**
-  - U22
+  - U22 *(close to end of support)*
+  - U24
+  - U26
 - **Debugger (x86_64)**
-  - EL10
+  - EL10 **Default for release**
+  - U24
+  - U26
 
 > **Note:** EL8 is no longer supported for the Frontend or Agent from 1.6.0 onwards.
 
@@ -103,16 +104,16 @@ qos:
 - 🔗 **Installation Guide:** [Installation Instructions](https://sdn-sense.dev/install-quick-start/)
 - 🔗 **Authentication Setup:** [Authentication Configuration](/customization/authentication/)
 - **Recommended Version:** Always use `latest`.
-- This particular release is `pre-<el9|el10|u22>` version (`1.6.7-pre2`).
+- This particular release is `pre-<el9|el10|u22|u24|u26>` version (`1.6.7-pre3`).
 
 ### Docker Versions
 
-- **Agent:** `sdnsense/siterm-agent:pre-<YYYYMMDD>-<el9|el10|u22>` *(or use `latest`)*
-- **Debugger:** `sdnsense/siterm-debugger:pre-<YYYYMMDD>-el10` *(or use `latest`)*
-- **Frontend:** `sdnsense/siterm-fe:pre-<YYYYMMDD>` *(or use `latest`)*
+- **Agent:** `sdnsense/siterm-agent:pre-<el9|el10|u22|u24|u26>` *(or use `latest`)*
+- **Debugger:** `sdnsense/siterm-debugger:pre-<el10|u24|u26>` *(or use `latest`)*
+- **Frontend:** `sdnsense/siterm-fe:pre` *(or use `latest`)*
 
 ### Helm versions
 
-- **Agent:** Chart version siterm/siterm-agent 1.6.7-pre2
-- **Debugger:** Chart version siterm/siterm-debugger 1.6.7-pre2
-- **Frontend:** Chart version siterm/siterm-fe 1.6.7-pre2
+- **Agent:** Chart version siterm/siterm-agent 1.6.7-pre3
+- **Debugger:** Chart version siterm/siterm-debugger 1.6.7-pre3
+- **Frontend:** Chart version siterm/siterm-fe 1.6.7-pre3
