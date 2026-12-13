@@ -1,0 +1,79 @@
+name: "Trivy scan of published images"
+
+on: # checkov:skip=CKV_GHA_7 User input is controlled and intended for tag/branch selection
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      buildtag:
+        description: "Image tag to scan"
+        default: "dev"
+        type: "string"
+      dryrun:
+        description: "Only print the issue, do not create it"
+        default: false
+        type: "boolean"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: trivy-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      buildtag: ${{ github.event.inputs.buildtag || 'dev' }}
+      # Pinned by digest: this job has a token that can write issues.
+      TRIVY_VERSION: "0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+    steps:
+
+    - name: Checkout siterm
+      uses: actions/checkout@v5
+      with:
+        path: siterm
+
+    - name: Checkout tools repo
+      uses: actions/checkout@v5
+      with:
+        repository: sdn-sense/siterm-startup
+        path: siterm-startup
+
+    - name: Scan FE, Agent and Debugger images
+      id: scan
+      run: |
+        rc=0
+        siterm-startup/helpers/trivy-scan.sh -t "$buildtag" -o "$RUNNER_TEMP/trivy" || rc=$?
+        echo "rc=$rc" >> "$GITHUB_OUTPUT"
+        { echo '```'; cat "$RUNNER_TEMP/trivy/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: trivy-reports
+        path: ${{ runner.temp }}/trivy
+        retention-days: 30
+
+    - name: Create issue for new fixable HIGH/CRITICAL findings
+      env:
+        GH_TOKEN: ${{ github.token }}
+        DRYRUN: ${{ github.event.inputs.dryrun == 'true' && '--dry-run' || '' }}
+      run: |
+        if [ -z "$DRYRUN" ]; then
+          gh label create trivy --repo "$GITHUB_REPOSITORY" --color B60205 \
+            --description "Found by the scheduled Trivy image scan" 2>/dev/null || true
+        fi
+        python3 siterm/.github/scripts/trivy_issues.py "$RUNNER_TEMP/trivy" \
+          --repo "$GITHUB_REPOSITORY" --tag "$buildtag" \
+          --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" $DRYRUN
+
+    - name: Fail if an image could not be scanned
+      if: steps.scan.outputs.rc == '2'
+      run: |
+        echo "At least one image failed to scan; see the scan step log." >&2
+        exit 1
