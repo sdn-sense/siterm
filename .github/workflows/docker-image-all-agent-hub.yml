@@ -1,4 +1,4 @@
-name: "Build Agent EL9,EL10,U22"
+name: "Build Agent Containers"
 
 on: # checkov:skip=CKV_GHA_7 User input is controlled and intended for tag/branch selection
   push:
@@ -45,70 +45,74 @@ jobs:
         path: siterm-startup
         ref: ${{ env.startupbranch }}
 
+    - name: Check Dockerfiles for ${{ matrix.osver }}
+      id: files
+      run: |
+        present=true
+        for f in helpers/base_images/agent/Dockerfile-${{ matrix.osver }} agent/container-build-files/Dockerfile-${{ matrix.osver }}; do
+          if [ ! -f "siterm-startup/$f" ]; then
+            echo "::notice::siterm-startup/$f not found, skipping ${{ matrix.osver }}"
+            present=false
+          fi
+        done
+        echo "present=$present" >> "$GITHUB_OUTPUT"
+
     - name: docker login
+      if: steps.files.outputs.present == 'true'
       env:
         DOCKER_USER: ${{secrets.DOCKER_USER}}
         DOCKER_PASSWORD: ${{secrets.DOCKER_PASSWORD}}
-      run: docker login -u $DOCKER_USER -p $DOCKER_PASSWORD 
+      run: docker login -u $DOCKER_USER -p $DOCKER_PASSWORD
 
     - name: docker login quay.io
+      if: steps.files.outputs.present == 'true'
       env:
         QUAY_USER: ${{secrets.QUAY_USER}}
         QUAY_PASSWORD: ${{secrets.QUAY_PASSWORD}}
-      run: docker login quay.io -u $QUAY_USER -p $QUAY_PASSWORD 
+      run: docker login quay.io -u $QUAY_USER -p $QUAY_PASSWORD
 
     - name: Build the BASE Docker for ${{ matrix.osver }}
+      if: steps.files.outputs.present == 'true'
       run: |
         cd siterm-startup/helpers/base_images/agent/
-        docker build . --file Dockerfile-${{ matrix.osver }} \
+        docker build . --file Dockerfile-${{ matrix.osver }} --build-arg ARCH=amd64 \
           --tag sdnsense/sitermagentbase:${{ env.buildtag }}-${{ matrix.osver }} \
-          --tag sdnsense/sitermagentbase:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }} \
-          --tag quay.io/sdnsense/sitermagentbase:${{ env.buildtag }}-${{ matrix.osver }} \
-          --tag quay.io/sdnsense/sitermagentbase:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
+          --tag quay.io/sdnsense/sitermagentbase:${{ env.buildtag }}-${{ matrix.osver }}
 
-    - name: Docker Push BASE Image to DockerHub for ${{ matrix.osver }}
+    - name: Push BASE image for ${{ matrix.osver }}
+      if: steps.files.outputs.present == 'true'
       run: |
         docker push sdnsense/sitermagentbase:${{ env.buildtag }}-${{ matrix.osver }}
-        docker push sdnsense/sitermagentbase:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
-
-    - name: Docker Push BASE Image to Quay.io for ${{ matrix.osver }}
-      run: |
         docker push quay.io/sdnsense/sitermagentbase:${{ env.buildtag }}-${{ matrix.osver }}
-        docker push quay.io/sdnsense/sitermagentbase:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
 
     - name: Tag base as bare (only for el10)
-      if: matrix.osver == 'el10'
+      if: steps.files.outputs.present == 'true' && matrix.osver == 'el10'
       run: |
-        docker tag quay.io/sdnsense/sitermagentbase:${{ env.buildtag }}-el10 quay.io/sdnsense/sitermagentbase:${{ env.buildtag }}
-        docker push quay.io/sdnsense/sitermagentbase:${{ env.buildtag }}
-        docker tag sdnsense/sitermagentbase:${{ env.buildtag }}-el10 sdnsense/sitermagentbase:${{ env.buildtag }}
-        docker push sdnsense/sitermagentbase:${{ env.buildtag }}
+        for img in sdnsense/sitermagentbase quay.io/sdnsense/sitermagentbase; do
+          docker tag $img:${{ env.buildtag }}-el10 $img:${{ env.buildtag }}
+          docker push $img:${{ env.buildtag }}
+        done
 
     - name: Build the AGENT Docker for ${{ matrix.osver }}
-      run: | 
+      if: steps.files.outputs.present == 'true'
+      run: |
         cd siterm-startup/agent/container-build-files/
         docker build . --file Dockerfile-${{ matrix.osver }} \
           --build-arg RELEASE=${{ env.buildtag }}-${{ matrix.osver }} \
           --build-arg GITBR=${{ env.branch }} \
           --tag sdnsense/siterm-agent:${{ env.buildtag }}-${{ matrix.osver }} \
-          --tag sdnsense/siterm-agent:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }} \
-          --tag quay.io/sdnsense/siterm-agent:${{ env.buildtag }}-${{ matrix.osver }} \
-          --tag quay.io/sdnsense/siterm-agent:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
+          --tag quay.io/sdnsense/siterm-agent:${{ env.buildtag }}-${{ matrix.osver }}
 
-    - name: Docker Push AGENT Image to DockerHub for ${{ matrix.osver }}
+    - name: Push AGENT image for ${{ matrix.osver }}
+      if: steps.files.outputs.present == 'true'
       run: |
         docker push sdnsense/siterm-agent:${{ env.buildtag }}-${{ matrix.osver }}
-        docker push sdnsense/siterm-agent:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
-
-    - name: Docker Push AGENT Image to Quay.io for ${{ matrix.osver }}
-      run: |
         docker push quay.io/sdnsense/siterm-agent:${{ env.buildtag }}-${{ matrix.osver }}
-        docker push quay.io/sdnsense/siterm-agent:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
 
     - name: Tag agent as bare (only for el10)
-      if: matrix.osver == 'el10'
+      if: steps.files.outputs.present == 'true' && matrix.osver == 'el10'
       run: |
-        docker tag quay.io/sdnsense/siterm-agent:${{ env.buildtag }}-el10 quay.io/sdnsense/siterm-agent:${{ env.buildtag }}
-        docker push quay.io/sdnsense/siterm-agent:${{ env.buildtag }}
-        docker tag sdnsense/siterm-agent:${{ env.buildtag }}-el10 sdnsense/siterm-agent:${{ env.buildtag }}
-        docker push sdnsense/siterm-agent:${{ env.buildtag }}
+        for img in sdnsense/siterm-agent quay.io/sdnsense/siterm-agent; do
+          docker tag $img:${{ env.buildtag }}-el10 $img:${{ env.buildtag }}
+          docker push $img:${{ env.buildtag }}
+        done

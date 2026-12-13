@@ -63,19 +63,15 @@ jobs:
         cd siterm-startup/helpers/base_images/fe/
         docker build . --file Dockerfile --build-arg ARCH=amd64 \
          --tag sdnsense/sitermfebase:${{ env.buildtag }} \
-         --tag sdnsense/sitermfebase:${{ env.buildtag }}-$(date +%Y%m%d) \
-         --tag quay.io/sdnsense/sitermfebase:${{ env.buildtag }} \
-         --tag quay.io/sdnsense/sitermfebase:${{ env.buildtag }}-$(date +%Y%m%d)
+         --tag quay.io/sdnsense/sitermfebase:${{ env.buildtag }}
 
     - name: Docker Push BASE Image to DockerHub
-      run: | 
+      run: |
         docker push sdnsense/sitermfebase:${{ env.buildtag }}
-        docker push sdnsense/sitermfebase:${{ env.buildtag }}-$(date +%Y%m%d)
 
     - name: Docker Push BASE Image to Quay.io
-      run: | 
+      run: |
         docker push quay.io/sdnsense/sitermfebase:${{ env.buildtag }}
-        docker push quay.io/sdnsense/sitermfebase:${{ env.buildtag }}-$(date +%Y%m%d)
 
     - name: Build the FE Docker image
       run: | 
@@ -85,16 +81,12 @@ jobs:
          --build-arg GITBR=${{ env.sitermbranch }} \
          --build-arg GITBRANS=${{ env.branch }} \
          --tag sdnsense/siterm-fe:${{ env.buildtag }} \
-         --tag sdnsense/siterm-fe:${{ env.buildtag }}-$(date +%Y%m%d) \
-         --tag quay.io/sdnsense/siterm-fe:${{ env.buildtag }} \
-         --tag quay.io/sdnsense/siterm-fe:${{ env.buildtag }}-$(date +%Y%m%d)
+         --tag quay.io/sdnsense/siterm-fe:${{ env.buildtag }}
 
-    - name: Docker Push FE Image with tag and date
+    - name: Docker Push FE Image to DockerHub
       run: |
         docker push sdnsense/siterm-fe:${{ env.buildtag }}
-        docker push sdnsense/siterm-fe:${{ env.buildtag }}-$(date +%Y%m%d)
 
     - name: Docker Push FE Image to Quay.io
       run: |
         docker push quay.io/sdnsense/siterm-fe:${{ env.buildtag }}
-        docker push quay.io/sdnsense/siterm-fe:${{ env.buildtag }}-$(date +%Y%m%d)
