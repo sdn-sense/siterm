@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        osver: [el9, el10, u22]
+        osver: [el9, el10, u22, u24, u26]
     steps:
 
     - name: Checkout tools repo

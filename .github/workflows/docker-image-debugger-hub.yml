@@ -1,4 +1,4 @@
-name: "Build Debugger EL10"
+name: "Build Debugger Containers"
 
 on: # checkov:skip=CKV_GHA_7 User input is controlled and intended for tag/branch selection
   push:
@@ -32,6 +32,10 @@ jobs:
       buildtag: ${{ github.event.inputs.buildtag || 'dev' }}
       branch: ${{ github.event.inputs.branch || 'master' }}
       startupbranch: ${{ github.event.inputs.startupbranch || 'master' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        osver: [el10, u24, u26]
     steps:
 
     - name: Checkout tools repo
@@ -45,67 +49,70 @@ jobs:
       env:
         DOCKER_USER: ${{secrets.DOCKER_USER}}
         DOCKER_PASSWORD: ${{secrets.DOCKER_PASSWORD}}
-      run: docker login -u $DOCKER_USER -p $DOCKER_PASSWORD 
+      run: docker login -u $DOCKER_USER -p $DOCKER_PASSWORD
 
     - name: docker login quay.io
       env:
         QUAY_USER: ${{secrets.QUAY_USER}}
         QUAY_PASSWORD: ${{secrets.QUAY_PASSWORD}}
-      run: docker login quay.io -u $QUAY_USER -p $QUAY_PASSWORD 
+      run: docker login quay.io -u $QUAY_USER -p $QUAY_PASSWORD
 
-    - name: Build the BASE Docker image
-      run: | 
+    - name: Build the BASE Docker image for ${{ matrix.osver }}
+      run: |
         cd siterm-startup/helpers/base_images/agent/
-        docker build . --file Dockerfile-el10 \
-          --tag sdnsense/sitermdebugbase:${{ env.buildtag }} \
-          --tag sdnsense/sitermdebugbase:${{ env.buildtag }}-el10 \
-          --tag sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d) \
-          --tag sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d)-el10 \
-          --tag quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }} \
-          --tag quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}-el10 \
-          --tag quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d) \
-          --tag quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d)-el10
+        docker build . --file Dockerfile-${{ matrix.osver }} --build-arg ARCH=amd64 \
+          --tag sdnsense/sitermdebugbase:${{ env.buildtag }}-${{ matrix.osver }} \
+          --tag sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }} \
+          --tag quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}-${{ matrix.osver }} \
+          --tag quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
 
-
-    - name: Push BASE image to DockerHub
+    - name: Push BASE image to DockerHub for ${{ matrix.osver }}
       run: |
-        docker push sdnsense/sitermdebugbase:${{ env.buildtag }}
-        docker push sdnsense/sitermdebugbase:${{ env.buildtag }}-el10
-        docker push sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d)
-        docker push sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d)-el10
+        docker push sdnsense/sitermdebugbase:${{ env.buildtag }}-${{ matrix.osver }}
+        docker push sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
 
-    - name: Push BASE image to Quay.io
+    - name: Push BASE image to Quay.io for ${{ matrix.osver }}
       run: |
-        docker push quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}
-        docker push quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}-el10
-        docker push quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d)
-        docker push quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d)-el10
+        docker push quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}-${{ matrix.osver }}
+        docker push quay.io/sdnsense/sitermdebugbase:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
 
-    - name: Build the Debugger Service Docker image
+    - name: Tag base as bare (only for el10)
+      if: matrix.osver == 'el10'
+      run: |
+        for img in sdnsense/sitermdebugbase quay.io/sdnsense/sitermdebugbase; do
+          docker tag $img:${{ env.buildtag }}-el10 $img:${{ env.buildtag }}
+          docker tag $img:${{ env.buildtag }}-el10 $img:${{ env.buildtag }}-$(date +%Y%m%d)
+          docker push $img:${{ env.buildtag }}
+          docker push $img:${{ env.buildtag }}-$(date +%Y%m%d)
+        done
+
+    - name: Build the Debugger Service Docker image for ${{ matrix.osver }}
       run: |
         cd siterm-startup/debugger/container-build-files/
-        docker build . --file Dockerfile-el10 \
-          --build-arg RELEASE=${{ env.buildtag }} \
+        docker build . --file Dockerfile-${{ matrix.osver }} \
+          --build-arg RELEASE=${{ env.buildtag }}-${{ matrix.osver }} \
           --build-arg GITBR=${{ env.branch }} \
-          --tag sdnsense/siterm-debugger:${{ env.buildtag }} \
-          --tag sdnsense/siterm-debugger:${{ env.buildtag }}-el10 \
-          --tag sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d) \
-          --tag sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d)-el10 \
-          --tag quay.io/sdnsense/siterm-debugger:${{ env.buildtag }} \
-          --tag quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}-el10 \
-          --tag quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d) \
-          --tag quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d)-el10
+          --tag sdnsense/siterm-debugger:${{ env.buildtag }}-${{ matrix.osver }} \
+          --tag sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }} \
+          --tag quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}-${{ matrix.osver }} \
+          --tag quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
 
-    - name: Push Debugger image to DockerHub
+    - name: Push Debugger image to DockerHub for ${{ matrix.osver }}
       run: |
-        docker push sdnsense/siterm-debugger:${{ env.buildtag }}
-        docker push sdnsense/siterm-debugger:${{ env.buildtag }}-el10
-        docker push sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d)
-        docker push sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d)-el10
+        docker push sdnsense/siterm-debugger:${{ env.buildtag }}-${{ matrix.osver }}
+        docker push sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
 
-    - name: Push Debugger image to Quay.io
+    - name: Push Debugger image to Quay.io for ${{ matrix.osver }}
       run: |
-        docker push quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}
-        docker push quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}-el10
-        docker push quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d)
-        docker push quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d)-el10
+        docker push quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}-${{ matrix.osver }}
+        docker push quay.io/sdnsense/siterm-debugger:${{ env.buildtag }}-$(date +%Y%m%d)-${{ matrix.osver }}
+
+    - name: Tag debugger as bare (only for el10)
+      if: matrix.osver == 'el10'
+      run: |
+        for img in sdnsense/siterm-debugger quay.io/sdnsense/siterm-debugger; do
+          docker tag $img:${{ env.buildtag }}-el10 $img:${{ env.buildtag }}
+          docker tag $img:${{ env.buildtag }}-el10 $img:${{ env.buildtag }}-$(date +%Y%m%d)
+          docker push $img:${{ env.buildtag }}
+          docker push $img:${{ env.buildtag }}-$(date +%Y%m%d)
+        done
