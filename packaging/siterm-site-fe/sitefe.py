@@ -200,7 +200,3 @@ async def custom_504_handler(request: Request, exc: HTTPException):
     """Custom 504 error handler."""
     logdetails(request, 504, str(exc))
     return JSONResponse(status_code=504, content={"detail": f"Gateway Timeout. Exception: {exc}"})
-
-
-for route in app.routes:
-    print(f"{route.path} - {route.name}")
