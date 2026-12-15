@@ -3,6 +3,7 @@ name: "Build Agent Containers"
 on: # checkov:skip=CKV_GHA_7 User input is controlled and intended for tag/branch selection
   push:
     branches: [master]
+  workflow_call:
   workflow_dispatch:
     inputs:
       buildtag:
@@ -29,9 +30,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      buildtag: ${{ github.event.inputs.buildtag || 'dev' }}
-      branch: ${{ github.event.inputs.branch || 'master' }}
-      startupbranch: ${{ github.event.inputs.startupbranch || 'master' }}
+      buildtag: ${{ inputs.buildtag || 'dev' }}
+      branch: ${{ inputs.branch || 'master' }}
+      startupbranch: ${{ inputs.startupbranch || 'master' }}
     strategy:
       fail-fast: false
       matrix:

@@ -10,26 +10,32 @@ on: # checkov:skip=CKV_GHA_7 User input is controlled and intended for tag/branc
         default: "dev"
         type: "string"
       dryrun:
-        description: "Only print the issue, do not create it"
+        description: "Scan only: no code scanning upload and no dev image rebuild"
         default: false
         type: "boolean"
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: trivy-scan
   cancel-in-progress: false
 
+env:
+  buildtag: ${{ github.event.inputs.buildtag || 'dev' }}
+  dryrun: ${{ github.event.inputs.dryrun == 'true' }}
+  # Pinned by digest: these jobs have a token that can write code scanning results.
+  TRIVY_VERSION: "0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+
 jobs:
   scan:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    env:
-      buildtag: ${{ github.event.inputs.buildtag || 'dev' }}
-      # Pinned by digest: this job has a token that can write issues.
-      TRIVY_VERSION: "0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+    permissions:
+      contents: read
+      security-events: write
+    outputs:
+      rebuild: ${{ steps.check.outputs.rebuild }}
     steps:
 
     - name: Checkout siterm
@@ -59,18 +65,107 @@ jobs:
         path: ${{ runner.temp }}/trivy
         retention-days: 30
 
-    - name: Create issue for new fixable HIGH/CRITICAL findings
+    - name: Build SARIF and count new fixable HIGH/CRITICAL findings
+      id: count
       env:
         GH_TOKEN: ${{ github.token }}
-        DRYRUN: ${{ github.event.inputs.dryrun == 'true' && '--dry-run' || '' }}
       run: |
-        if [ -z "$DRYRUN" ]; then
-          gh label create trivy --repo "$GITHUB_REPOSITORY" --color B60205 \
-            --description "Found by the scheduled Trivy image scan" 2>/dev/null || true
+        python3 siterm/.github/scripts/trivy_sarif.py "$RUNNER_TEMP/trivy" "$RUNNER_TEMP/sarif" \
+          --repo "$GITHUB_REPOSITORY" --trivy-image "aquasec/trivy:$TRIVY_VERSION"
+
+    - name: Decide whether to rebuild dev images
+      id: check
+      env:
+        NEW: ${{ steps.count.outputs.new }}
+      run: |
+        # New findings on dev may only mean stale images: rebuild them and let the rescan job upload.
+        rebuild=false
+        if [ "$NEW" != "0" ] && [ "$buildtag" = "dev" ] && [ "$dryrun" != "true" ]; then
+          rebuild=true
         fi
-        python3 siterm/.github/scripts/trivy_issues.py "$RUNNER_TEMP/trivy" \
-          --repo "$GITHUB_REPOSITORY" --tag "$buildtag" \
-          --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" $DRYRUN
+        echo "rebuild=$rebuild" >> "$GITHUB_OUTPUT"
+        echo "New findings: $NEW, rebuild dev images and rescan: $rebuild" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload SARIF to code scanning
+      if: steps.check.outputs.rebuild == 'false' && env.dryrun != 'true'
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ runner.temp }}/sarif
+
+    - name: Fail if an image could not be scanned
+      if: steps.scan.outputs.rc == '2'
+      run: |
+        echo "At least one image failed to scan; see the scan step log." >&2
+        exit 1
+
+  build-fe:
+    needs: scan
+    if: needs.scan.outputs.rebuild == 'true'
+    uses: ./.github/workflows/docker-image-fe-hub.yml
+    secrets: inherit
+
+  build-agent:
+    needs: scan
+    if: needs.scan.outputs.rebuild == 'true'
+    uses: ./.github/workflows/docker-image-all-agent-hub.yml
+    secrets: inherit
+
+  build-debugger:
+    needs: scan
+    if: needs.scan.outputs.rebuild == 'true'
+    uses: ./.github/workflows/docker-image-debugger-hub.yml
+    secrets: inherit
+
+  rescan:
+    needs: [scan, build-fe, build-agent, build-debugger]
+    # Runs even if a build failed, so the findings still get uploaded.
+    if: ${{ !cancelled() && needs.scan.outputs.rebuild == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+
+    - name: Checkout siterm
+      uses: actions/checkout@v5
+      with:
+        path: siterm
+
+    - name: Checkout tools repo
+      uses: actions/checkout@v5
+      with:
+        repository: sdn-sense/siterm-startup
+        path: siterm-startup
+
+    - name: Rescan rebuilt images
+      id: scan
+      run: |
+        rc=0
+        siterm-startup/helpers/trivy-scan.sh -t "$buildtag" -o "$RUNNER_TEMP/trivy" || rc=$?
+        echo "rc=$rc" >> "$GITHUB_OUTPUT"
+        { echo '```'; cat "$RUNNER_TEMP/trivy/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload reports
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: trivy-reports-rescan
+        path: ${{ runner.temp }}/trivy
+        retention-days: 30
+
+    - name: Build SARIF and count remaining fixable HIGH/CRITICAL findings
+      id: count
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python3 siterm/.github/scripts/trivy_sarif.py "$RUNNER_TEMP/trivy" "$RUNNER_TEMP/sarif" \
+          --repo "$GITHUB_REPOSITORY" --trivy-image "aquasec/trivy:$TRIVY_VERSION"
+
+    - name: Upload SARIF to code scanning
+      uses: github/codeql-action/upload-sarif@v4
+      with:
+        sarif_file: ${{ runner.temp }}/sarif
 
     - name: Fail if an image could not be scanned
       if: steps.scan.outputs.rc == '2'

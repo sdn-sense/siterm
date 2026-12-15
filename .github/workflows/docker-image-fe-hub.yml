@@ -3,6 +3,7 @@ name: "Build FE Containers"
 on: # checkov:skip=CKV_GHA_7 User input is controlled and intended for tag/branch selection
   push:
     branches: [master]
+  workflow_call:
   workflow_dispatch:
     inputs:
       buildtag:
@@ -33,10 +34,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      buildtag: ${{ github.event.inputs.buildtag || 'dev' }}
-      branch: ${{ github.event.inputs.branch || 'master' }}
-      sitermbranch: ${{ github.event.inputs.sitermbranch || 'master' }}
-      startupbranch: ${{ github.event.inputs.startupbranch || 'master' }}
+      buildtag: ${{ inputs.buildtag || 'dev' }}
+      branch: ${{ inputs.branch || 'master' }}
+      sitermbranch: ${{ inputs.sitermbranch || 'master' }}
+      startupbranch: ${{ inputs.startupbranch || 'master' }}
     steps:
 
     - name: Checkout tools repo
