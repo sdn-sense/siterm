@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Requ
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 from SiteFE.Intents.delta import buildDelta
-from SiteFE.Intents.models import NAME_RE, IntentError, intentSchema, validationProblem
+from SiteFE.Intents.models import NAME_RE, PORT_RE, IntentError, intentSchema, validationProblem
 from SiteFE.Intents.models import Intent as IntentRequest
 from SiteFE.Intents.network import MAX_VLAN, NO_END, SiteState, networkExport, withoutConnection
 from SiteFE.Intents.resolver import _rfc3339, pinnedIntent, resolveIntent
@@ -98,7 +98,7 @@ class PreviewHop(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     node: str = Field(pattern=NAME_RE)
-    port: str = Field(pattern=NAME_RE)
+    port: str = Field(pattern=PORT_RE, max_length=128)
 
 
 class PreviewRequest(BaseModel):

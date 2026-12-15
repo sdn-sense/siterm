@@ -9,6 +9,8 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationErro
 from SiteFE.Intents.network import MAX_VLAN, NO_END
 
 NAME_RE = r"^[A-Za-z0-9_.:/-]{1,128}$"
+# Switch ports may contain single inner spaces (Dell OS10 "Port-channel 102", "Ethernet 1/1/1:1").
+PORT_RE = r"^[A-Za-z0-9_.:/-]+( [A-Za-z0-9_.:/-]+)*$"
 PROBLEM_BASE = "https://sdn-sense.github.io/errors/"
 _UNION_TAGS = {"int", "str", "bool", "float", "list", "dict", "none"}
 
@@ -103,7 +105,7 @@ class Hop(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     node: str | None = Field(default=None, pattern=NAME_RE)
-    port: str | None = Field(default=None, pattern=NAME_RE)
+    port: str | None = Field(default=None, pattern=PORT_RE, max_length=128)
     uri: str | None = Field(default=None, max_length=512)
 
     @model_validator(mode="after")
@@ -127,7 +129,7 @@ class Terminal(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     node: str | None = Field(default=None, pattern=NAME_RE)
-    port: str | None = Field(default=None, pattern=NAME_RE)
+    port: str | None = Field(default=None, pattern=PORT_RE, max_length=128)
     uri: str | None = Field(default=None, max_length=512)
     vlan_tag: int | str = "any"
     assign_ip: bool | str = False
