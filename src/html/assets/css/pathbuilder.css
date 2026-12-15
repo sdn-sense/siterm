@@ -1,0 +1,35 @@
+/* Hallmark - pre-emit critique: P4 H4 E4 S4 R5 V3 - weakest: V, the app shell is the project's own; shape: app screen, job: build and follow an L2 path */
+:root {
+  --pb-ink-muted: #6c757d;
+  --pb-line: #dee2e6;
+  --pb-danger: #b02a37;
+  --pb-focus: #0056b3;
+  --pb-gap-1: 4px;
+  --pb-gap-2: 8px;
+  --pb-gap-3: 16px;
+  --pb-gap-4: 24px;
+  --pb-dur-micro: 120ms;
+}
+html, body { overflow-x: clip; }
+.pb-page { max-width: 1100px; }
+.pb-step { border: 1px solid var(--pb-line); border-radius: 4px; padding: var(--pb-gap-3); margin-bottom: var(--pb-gap-3); }
+.pb-step > legend { font-size: 1.125rem; width: auto; padding: 0 var(--pb-gap-2); margin-bottom: var(--pb-gap-2); }
+.pb-page .btn, .pb-page .form-control, .pb-page .custom-select { min-height: 44px; font-size: 1rem; }
+.pb-page .form-check-input { width: 20px; height: 20px; }
+.pb-page .form-check-label { padding-left: var(--pb-gap-2); min-height: 44px; display: inline-flex; align-items: center; }
+.pb-page a:not(.btn) { text-decoration: underline; }
+.pb-page :focus-visible { outline: 2px solid var(--pb-focus); outline-offset: 2px; }
+.pb-muted { color: var(--pb-ink-muted); }
+.pb-error { color: var(--pb-danger); margin-top: var(--pb-gap-1); }
+.pb-error:empty { display: none; }
+.pb-paths { list-style: none; padding: 0; margin: var(--pb-gap-3) 0; }
+.pb-path { border: 1px solid var(--pb-line); border-radius: 4px; padding: var(--pb-gap-2) var(--pb-gap-3); margin-bottom: var(--pb-gap-2); }
+.pb-path.pb-nofit { opacity: 0.6; }
+.pb-hop { display: inline-block; margin-right: var(--pb-gap-2); }
+.pb-hop + .pb-hop::before { content: "> "; }
+.pb-num { text-align: right; font-variant-numeric: tabular-nums; }
+.pb-json { max-height: 360px; overflow: auto; margin: 0; }
+.pb-frame { display: block; width: 100%; height: 480px; border: 1px solid var(--pb-line); border-radius: 4px; }
+.pb-actions { display: flex; flex-wrap: wrap; gap: var(--pb-gap-2); align-items: center; }
+@media (prefers-reduced-motion: reduce) { .pb-page * { transition: none !important; } }
+.pb-page .btn:active { transform: translateY(1px); }

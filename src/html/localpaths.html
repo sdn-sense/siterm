@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link href="assets/css/bootstrap.css" rel="stylesheet" />
+    <link href="assets/css/custom.css" rel="stylesheet" />
+    <link href="assets/css/pathbuilder.css" rel="stylesheet" />
+    <meta name="description" content="Site-local L2 paths: state, times, and actions." />
+    <title>Site-RM: Local paths</title>
+</head>
+
+<body>
+    <div id="header-slot"></div>
+    <div class="container-fluid">
+        <div class="row">
+            <nav id="sidebarMenu" class="col-md-3 col-lg-2 d-md-block bg-light sidebar collapse">
+                <div class="position-sticky pt-3">
+                    <div id="sidebar-slot"></div>
+                </div>
+            </nav>
+            <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+                <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+                    <h1 class="h2">Local paths</h1>
+                    <a href="/pathbuilder.html">Path builder</a>
+                </div>
+                <div class="row" id="maindiv"></div>
+                <div class="pb-page">
+                    <div class="pb-actions mb-2">
+                        <label for="lp_state" class="mb-0">State</label>
+                        <select class="form-control w-auto" id="lp_state">
+                            <option value="">All</option>
+                            <option value="committed">committed</option>
+                            <option value="scheduled">scheduled</option>
+                            <option value="activating">activating</option>
+                            <option value="activated">activated</option>
+                            <option value="failed">failed</option>
+                            <option value="deleting">deleting</option>
+                            <option value="deleted">deleted</option>
+                            <option value="expired">expired</option>
+                        </select>
+                        <button type="button" class="btn btn-outline-secondary" id="lp_refresh">Refresh</button>
+                        <span class="pb-muted" id="lp_status" role="status">Loading...</span>
+                    </div>
+                    <div class="pb-error" id="lp_general" role="alert"></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Alias</th>
+                                    <th scope="col">Terminals</th>
+                                    <th scope="col" class="pb-num">VLAN</th>
+                                    <th scope="col">Bandwidth</th>
+                                    <th scope="col">State</th>
+                                    <th scope="col">Start (UTC)</th>
+                                    <th scope="col">End (UTC)</th>
+                                    <th scope="col">Author</th>
+                                    <th scope="col">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="lp_rows"></tbody>
+                        </table>
+                    </div>
+                    <div class="pb-actions" id="lp_pager"></div>
+                </div>
+            </main>
+        </div>
+    </div>
+    <span class="border" style="width: 100%"></span>
+    <script src="assets/js/jquery.min.js"></script>
+    <script src="assets/js/bootstrap.bundle.js"></script>
+    <script src="assets/js/bootstrap.js"></script>
+    <script src="assets/js/main.js"></script>
+    <script src="assets/js/bootstrap-html.js"></script>
+    <script src="assets/js/page/localpaths.js"></script>
+</body>
+
+</html>

@@ -546,14 +546,14 @@ def generateRandomUUID():
 
 def convertTSToDatetime(inputTS):
     """Convert timestamp to datetime."""
-    dtObj = datetime.datetime.fromtimestamp(int(inputTS))
+    dtObj = datetime.datetime.fromtimestamp(int(inputTS), datetime.UTC)
     return dtObj.strftime("%Y-%m-%dT%H:%M:%S.000+0000")
 
 
 def httpdate(timestamp):
     """Return a string representation of a date according to RFC 1123 (HTTP/1.1)."""
     # pylint: disable=consider-using-f-string
-    dat = datetime.datetime.fromtimestamp(int(timestamp))
+    dat = datetime.datetime.fromtimestamp(int(timestamp), datetime.UTC)
     weekday = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"][dat.weekday()]
     month = [
         "Jan",
@@ -582,7 +582,9 @@ def httpdate(timestamp):
 
 def httptimestamp(inhttpdate):
     """Return timestamp from RFC1123 (HTTP/1.1)."""
-    dat = datetime.datetime(*eut.parsedate(inhttpdate)[:5])
+    dat = eut.parsedate_to_datetime(inhttpdate)
+    if dat.tzinfo is None:
+        dat = dat.replace(tzinfo=datetime.UTC)
     return int(dat.timestamp())
 
 

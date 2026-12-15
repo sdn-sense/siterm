@@ -15,8 +15,8 @@ import os
 import pprint
 import sys
 import tempfile
-import time
 import traceback
+from datetime import UTC
 
 import dictdiffer
 from dateutil import parser
@@ -330,15 +330,16 @@ class PolicyService(RDFHelper, Timing, BWService):
                 if not tout:
                     continue
                 try:
-                    temptime = int(parser.parse(str(tout[0])).timestamp())
+                    parsed = parser.parse(str(tout[0]))
+                    if parsed.tzinfo is None:
+                        parsed = parsed.replace(tzinfo=UTC)
+                    temptime = int(parsed.timestamp())
                 except Exception:
                     temptime = tout[0]
                 try:
                     temptime = int(temptime)
                 except ValueError:
                     continue
-                if time.daylight:
-                    temptime -= 3600
                 times[timev] = temptime
 
     def _addCustomEntry(self, out, host, intf, tmpOut, key):
@@ -885,11 +886,11 @@ class PolicyService(RDFHelper, Timing, BWService):
             if timestamps[0] != 0:
                 lifetime["start"] = timestamps[0]
             else:
-                del lifetime["start"]
+                lifetime.pop("start", None)
             if timestamps[1] != 0:
                 lifetime["end"] = timestamps[1]
             else:
-                del lifetime["end"]
+                lifetime.pop("end", None)
 
         def __loopsubitems(indeltas, outdeltas, timestamps):
             """Loop subitems under instance and set lifetime."""
@@ -904,8 +905,14 @@ class PolicyService(RDFHelper, Timing, BWService):
         modified = False
         # Get from database all overrides in instancestartend database
         newconf = copy.deepcopy(currentActive)
-        for override in self.dbI.get("instancestartend", limit=100):
+        applied = set()
+        overrides = self.dbI.get("instancestartend", orderby=["insertdate", "DESC"], limit=100)
+        for override in sorted(overrides, key=lambda row: (row["insertdate"], row["id"]), reverse=True):
             instanceid = override["instanceid"]
+            if instanceid in applied:
+                # An older row of an instance whose newest row was applied in this pass.
+                self.dbI.delete("instancestartend", [["id", override["id"]]])
+                continue
             timestamps = (
                 int(override["starttimestamp"]),
                 int(override["endtimestamp"]),
@@ -921,7 +928,8 @@ class PolicyService(RDFHelper, Timing, BWService):
             self.logger.info(f"Applying forced override for instance {instanceid} with timestamps {timestamps}")
             # Set lifetime for all subitems
             __loopsubitems(currentActive[args[0]][args[1]], newconf[args[0]][args[1]], timestamps)
-            # Remove from database
+            # Only the newest row of an instance counts; its older rows are removed with it.
+            applied.add(instanceid)
             self.dbI.delete("instancestartend", [["id", override["id"]]])
             modified = True
         return newconf, modified

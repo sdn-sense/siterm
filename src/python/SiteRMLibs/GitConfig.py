@@ -626,7 +626,7 @@ class GitConfig:
                     "months": 3,
                     "years": 0,
                 },
-                "bw": {"type": "bestEffort", "unit": "mbps", "minCapacity": "100"},
+                "bw": {"type": "bestEffort", "unit": "mbps", "minCapacity": "1000"},
             },
         }
         switchDefaults = {

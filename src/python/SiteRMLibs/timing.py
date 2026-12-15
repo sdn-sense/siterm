@@ -9,7 +9,7 @@ Date: 2023/10/16
 """
 
 from collections import namedtuple
-from datetime import datetime
+from datetime import UTC, datetime
 
 from SiteRMLibs.MainUtilities import getUTCnow
 
@@ -72,7 +72,7 @@ class Timing:
         timings = self._getTimings(inConf)
         Range = namedtuple("Range", ["start", "end"])
         timeRange = Range(
-            start=datetime.fromtimestamp(timings["start"]),
-            end=datetime.fromtimestamp(timings["end"]),
+            start=datetime.fromtimestamp(timings["start"], UTC),
+            end=datetime.fromtimestamp(timings["end"], UTC),
         )
         return timeRange

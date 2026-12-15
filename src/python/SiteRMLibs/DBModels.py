@@ -309,6 +309,36 @@ class DeltaIdempotency(Base):
     response = Column(LONGTEXT, nullable=True)
 
 
+class Intent(Base):
+    """Intent table: path builder requests, their resolved path and the deltas that carry them."""
+
+    __tablename__ = "intents"
+    __table_args__ = (UniqueConstraint("author", "idemkey"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    uid = Column(String(64), nullable=False, unique=True)
+    sitename = Column(String(64), nullable=False)
+    alias = Column(String(64), nullable=True)
+    author = Column(String(255), nullable=False)
+    idemkey = Column(String(255), nullable=True)
+    fingerprint = Column(String(64), nullable=False)
+    body = Column(LONGTEXT, nullable=False)
+    resolved = Column(LONGTEXT, nullable=False)
+    deltaid = Column(String(255), nullable=True)
+    reductionid = Column(String(255), nullable=True)
+    connids = Column(LONGTEXT, nullable=False)
+    state = Column(String(32), nullable=False)
+    error = Column(LONGTEXT, nullable=False)
+    respstatus = Column(Integer, nullable=True)
+    response = Column(LONGTEXT, nullable=True)
+    starttime = Column(Integer, nullable=False)
+    endtime = Column(Integer, nullable=False)
+    version = Column(Integer, nullable=False)
+    history = Column(LONGTEXT, nullable=False)
+    insertdate = Column(Integer, nullable=False)
+    updatedate = Column(Integer, nullable=False)
+
+
 class QoSStop(Base):
     """QoSStop table: site wide QoS ground stop recorded by an admin."""
 
@@ -425,4 +455,5 @@ REGISTRY = {
     "refresh_tokens": RefreshToken,
     "senseotokens": SenseOToken,
     "senseomonitor": SenseOMonitor,
+    "intents": Intent,
 }

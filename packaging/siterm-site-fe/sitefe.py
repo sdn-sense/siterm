@@ -17,6 +17,7 @@ from SiteFE.REST.Debug import router as debug_router
 from SiteFE.REST.Delta import router as delta_router
 from SiteFE.REST.Frontend import router as fe_router
 from SiteFE.REST.Host import router as host_router
+from SiteFE.REST.Intent import router as intent_router
 from SiteFE.REST.Model import router as model_router
 from SiteFE.REST.Monitoring import router as monitoring_router
 from SiteFE.REST.QoSStop import router as qosstop_router
@@ -48,6 +49,7 @@ app.include_router(model_router, prefix="/api")
 app.include_router(delta_router, prefix="/api")
 app.include_router(debug_router, prefix="/api")
 app.include_router(topo_router, prefix="/api")
+app.include_router(intent_router, prefix="/api")
 app.include_router(monitoring_router, prefix="/api")
 app.include_router(service_router, prefix="/api")
 app.include_router(qosstop_router, prefix="/api")

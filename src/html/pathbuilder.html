@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link href="assets/css/bootstrap.css" rel="stylesheet" />
+    <link href="assets/css/custom.css" rel="stylesheet" />
+    <link href="assets/css/pathbuilder.css" rel="stylesheet" />
+    <meta name="description" content="Build a site-local L2 path between two ports and follow its state." />
+    <title>Site-RM: Path builder</title>
+</head>
+
+<body>
+    <div id="header-slot"></div>
+    <div class="container-fluid">
+        <div class="row">
+            <nav id="sidebarMenu" class="col-md-3 col-lg-2 d-md-block bg-light sidebar collapse">
+                <div class="position-sticky pt-3">
+                    <div id="sidebar-slot"></div>
+                </div>
+            </nav>
+            <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+                <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+                    <h1 class="h2">Path builder</h1>
+                    <a href="/localpaths.html">Local paths</a>
+                </div>
+                <div class="row" id="maindiv"></div>
+                <div class="pb-page" id="pb-page">
+                    <p class="pb-muted" id="pb_load_status" role="status">Loading topology...</p>
+
+                    <fieldset class="pb-step">
+                        <legend>1. First hop</legend>
+                        <div class="form-group">
+                            <label for="pb_first_node">Device</label>
+                            <select class="form-control" id="pb_first_node" aria-describedby="pb_first_err"></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="pb_first_port">Port</label>
+                            <select class="form-control" id="pb_first_port" aria-describedby="pb_first_err"></select>
+                            <div class="pb-muted small" id="pb_first_hint"></div>
+                            <div class="pb-error" id="pb_first_err" data-pointer="/connections/0/terminals/0" data-for="pb_first_port"></div>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="pb-step">
+                        <legend>2. Last hop</legend>
+                        <p class="pb-muted small">Devices reachable from the first hop.</p>
+                        <div class="form-group">
+                            <label for="pb_last_node">Device</label>
+                            <select class="form-control" id="pb_last_node" aria-describedby="pb_last_err"></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="pb_last_port">Port</label>
+                            <select class="form-control" id="pb_last_port" aria-describedby="pb_last_err"></select>
+                            <div class="pb-muted small" id="pb_last_hint"></div>
+                            <div class="pb-error" id="pb_last_err" data-pointer="/connections/0/terminals/1" data-for="pb_last_port"></div>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="pb-step">
+                        <legend>3. Bandwidth</legend>
+                        <div class="form-group">
+                            <label for="pb_class">Class</label>
+                            <select class="form-control" id="pb_class" aria-describedby="pb_class_err">
+                                <option value="guaranteedCapped">Guaranteed and capped</option>
+                                <option value="softCapped">Soft capped (minimum guaranteed)</option>
+                                <option value="bestEffort" selected>Best effort</option>
+                            </select>
+                            <div class="pb-error" id="pb_class_err" data-pointer="/connections/0/bandwidth/qos_class" data-for="pb_class"></div>
+                        </div>
+                        <div class="form-row" id="pb_capacity_row">
+                            <div class="form-group col-6 col-md-3">
+                                <label for="pb_capacity">Capacity</label>
+                                <input class="form-control" type="number" inputmode="numeric" min="1" step="1" id="pb_capacity" aria-describedby="pb_capacity_err" />
+                            </div>
+                            <div class="form-group col-6 col-md-3">
+                                <label for="pb_unit">Unit</label>
+                                <select class="form-control" id="pb_unit">
+                                    <option value="gbps">Gbit/s</option>
+                                    <option value="mbps">Mbit/s</option>
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <div class="pb-error" id="pb_capacity_err" data-pointer="/connections/0/bandwidth/capacity /connections/0/bandwidth" data-for="pb_capacity"></div>
+                                <div id="pb_maxfit"></div>
+                            </div>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="pb-step">
+                        <legend>4. Dry run</legend>
+                        <div class="pb-actions">
+                            <button type="button" class="btn btn-secondary" id="pb_dry" disabled>Run dry run</button>
+                            <span class="pb-muted" id="pb_dry_status" role="status">Choose the first and last hop.</span>
+                        </div>
+                        <div class="pb-error" id="pb_general" role="alert"></div>
+                        <ul class="pb-paths" id="pb_paths"></ul>
+                        <div class="form-group">
+                            <label for="pb_vlan">VLAN (a number, a range such as 3900-3910, or any)</label>
+                            <input class="form-control" type="text" id="pb_vlan" value="any" autocomplete="off" aria-describedby="pb_vlan_err" />
+                            <div class="pb-error" id="pb_vlan_err" data-pointer="/connections/0/terminals/0/vlan_tag /connections/0/terminals/1/vlan_tag" data-for="pb_vlan"></div>
+                        </div>
+                        <div class="form-group">
+                            <div class="pb-muted" id="pb_pins">No pinned hops.</div>
+                            <button type="button" class="btn btn-outline-secondary mt-2" id="pb_unpin" hidden>Clear pinned hops</button>
+                            <div class="pb-error" id="pb_pins_err" data-pointer="/connections/0/hops"></div>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="pb-step">
+                        <legend>5. IP addresses</legend>
+                        <div class="form-group">
+                            <label for="pb_pool">Address pool (CIDR)</label>
+                            <input class="form-control" type="text" id="pb_pool" autocomplete="off" aria-describedby="pb_pool_hint pb_pool_err" />
+                            <div class="pb-muted small" id="pb_pool_hint"></div>
+                            <div class="pb-error" id="pb_pool_err" data-pointer="/connections/0/ip_address_pool" data-for="pb_pool"></div>
+                        </div>
+                        <div class="form-group">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="pb_ip_0" />
+                                <label class="form-check-label" for="pb_ip_0" id="pb_ip_0_label">Assign an IP on this VLAN to the first hop?</label>
+                            </div>
+                            <label for="pb_addr_0">Address (CIDR, empty for the next free address)</label>
+                            <input class="form-control" type="text" id="pb_addr_0" autocomplete="off" disabled aria-describedby="pb_addr_0_hint pb_addr_0_err" />
+                            <div class="pb-muted small" id="pb_addr_0_hint"></div>
+                            <div class="pb-error" id="pb_addr_0_err" data-pointer="/connections/0/terminals/0/assign_ip" data-for="pb_addr_0"></div>
+                        </div>
+                        <div class="form-group">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="pb_ip_1" />
+                                <label class="form-check-label" for="pb_ip_1" id="pb_ip_1_label">Assign an IP on this VLAN to the last hop?</label>
+                            </div>
+                            <label for="pb_addr_1">Address (CIDR, empty for the next free address)</label>
+                            <input class="form-control" type="text" id="pb_addr_1" autocomplete="off" disabled aria-describedby="pb_addr_1_hint pb_addr_1_err" />
+                            <div class="pb-muted small" id="pb_addr_1_hint"></div>
+                            <div class="pb-error" id="pb_addr_1_err" data-pointer="/connections/0/terminals/1/assign_ip" data-for="pb_addr_1"></div>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="pb-step">
+                        <legend>6. Start and end (UTC)</legend>
+                        <div class="form-group">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="pb_start_now" checked />
+                                <label class="form-check-label" for="pb_start_now">Start at submit</label>
+                            </div>
+                            <label for="pb_start">Start (UTC)</label>
+                            <input class="form-control" type="datetime-local" id="pb_start" disabled aria-describedby="pb_start_err" />
+                            <div class="pb-error" id="pb_start_err" data-pointer="/schedule/start /schedule" data-for="pb_start"></div>
+                        </div>
+                        <div class="form-group">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="pb_end_none" checked />
+                                <label class="form-check-label" for="pb_end_none">No end</label>
+                            </div>
+                            <label for="pb_end">End (UTC)</label>
+                            <input class="form-control" type="datetime-local" id="pb_end" disabled aria-describedby="pb_end_err" />
+                            <div class="pb-error" id="pb_end_err" data-pointer="/schedule/end" data-for="pb_end"></div>
+                        </div>
+                    </fieldset>
+
+                    <fieldset class="pb-step">
+                        <legend>7. Preview and submit</legend>
+                        <div class="form-group">
+                            <label for="pb_view">Diagram view</label>
+                            <select class="form-control" id="pb_view">
+                                <option value="full">Full</option>
+                                <option value="graph">Graph</option>
+                            </select>
+                        </div>
+                        <p class="pb-muted" id="pb_preview_status" role="status">The diagram appears after a dry run.</p>
+                        <iframe id="pb_frame" class="pb-frame" title="Resolved path" sandbox="allow-scripts allow-downloads"></iframe>
+                        <div class="form-group mt-3">
+                            <label for="pb_alias">Alias (optional)</label>
+                            <input class="form-control" type="text" id="pb_alias" maxlength="64" autocomplete="off" aria-describedby="pb_alias_err" />
+                            <div class="pb-error" id="pb_alias_err" data-pointer="/alias" data-for="pb_alias"></div>
+                        </div>
+                        <div class="pb-actions">
+                            <button type="button" class="btn btn-primary" id="pb_submit" disabled>Submit</button>
+                            <span class="pb-muted" id="pb_submit_hint" role="status"></span>
+                        </div>
+                        <div class="mt-3" id="pb_status" role="status" aria-live="polite"></div>
+                    </fieldset>
+
+                    <fieldset class="pb-step">
+                        <legend>8. Show JSON</legend>
+                        <details>
+                            <summary>Show JSON</summary>
+                            <p class="pb-muted small">The body this page sends. Save it to send with curl.</p>
+                            <pre class="pb-json" id="pb_json"></pre>
+                        </details>
+                    </fieldset>
+                </div>
+            </main>
+        </div>
+    </div>
+    <span class="border" style="width: 100%"></span>
+    <script src="assets/js/jquery.min.js"></script>
+    <script src="assets/js/bootstrap.bundle.js"></script>
+    <script src="assets/js/bootstrap.js"></script>
+    <script src="assets/js/main.js"></script>
+    <script src="assets/js/bootstrap-html.js"></script>
+    <script src="assets/js/page/pathbuilder.js"></script>
+</body>
+
+</html>
