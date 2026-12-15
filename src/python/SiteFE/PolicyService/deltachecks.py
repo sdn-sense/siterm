@@ -537,6 +537,9 @@ class ConflictChecker(Timing, BWService):
             if retstate == "unchanged":
                 idstatetrack.setdefault(retstate, []).append(connID)
                 continue
+            # parseModel gives a vlanport URI to the first connection only, so a new connection reusing another's ports comes out portless.
+            if retstate == "new" and not any(key != "_params" for key in connItems):
+                raise OverlapException(f"Connection {connID} has no ports: its ports are already used by another connection.")
             if retstate:
                 idstatetrack.setdefault(retstate, {}).append(connID)
             for hostname, hostitems in connItems.items():

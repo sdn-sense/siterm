@@ -11,6 +11,8 @@ from SiteRMLibs.MainUtilities import convertTSToDatetime
 MRS = Namespace("http://schemas.ogf.org/mrs/2013/12/topology#")
 NML = Namespace("http://schemas.ogf.org/nml/2013/03/base#")
 VLAN_TYPE = URIRef("http://schemas.ogf.org/nml/2012/10/ethernet#vlan")
+# Resolved documents with this _internal.vlanportLayout get one vlanport per connection; older ones keep <port>:vlanport+<vlan>.
+CONN_LAYOUT = "conn"
 
 
 def _ts(value: int) -> Literal:
@@ -27,10 +29,10 @@ def _lifetime(graph: Graph, owner: URIRef, start: int, end: int) -> None:
     graph.add((life, NML.end, _ts(end)))
 
 
-def _vlanPort(graph: Graph, port: dict, vlan: int, bw: dict, tag: str, window: tuple[int, int]) -> URIRef:
-    """Add one vlanport with label, bandwidth service, optional address, lifetime and tag."""
+def _vlanPort(graph: Graph, port: dict, vlan: int, bw: dict, tag: str, window: tuple[int, int], connSeg: str = "") -> URIRef:
+    """Add one vlanport (<port><connSeg>:vlanport+<vlan>) with label, bandwidth service, optional address, lifetime and tag."""
     porturi = URIRef(port["uri"])
-    vport = URIRef(f"{porturi}:vlanport+{vlan}")
+    vport = URIRef(f"{porturi}{connSeg}:vlanport+{vlan}")
     graph.add((porturi, NML.hasBidirectionalPort, vport))
     graph.add((vport, RDF.type, NML.BidirectionalPort))
     label = URIRef(f"{vport}:label+{vlan}")
@@ -71,8 +73,9 @@ def buildDelta(state: SiteState, resolved: dict, connuuid: str) -> tuple[str, li
     graph.bind("mrs", MRS)
     graph.bind("nml", NML)
     vports, bySwitch = {}, {}
+    connSeg = f":conn+{tag}" if internal.get("vlanportLayout") == CONN_LAYOUT else ""
     for port in internal["ports"]:
-        vport = _vlanPort(graph, port, vlan, bw, tag, window)
+        vport = _vlanPort(graph, port, vlan, bw, tag, window, connSeg)
         vports[(port["node"], port["port"])] = vport
         if port["role"] == "switch":
             bySwitch.setdefault(port["node"], []).append(vport)

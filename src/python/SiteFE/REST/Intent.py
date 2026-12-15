@@ -53,7 +53,6 @@ from SiteRMLibs.ArchifyTopology import (
     renderDiagramHTML,
     summarizeServiceStates,
 )
-from SiteRMLibs.Backends.main import Switch
 from SiteRMLibs.CustomExceptions import ModelNotFound, WrongInputError
 from SiteRMLibs.DefaultParams import IDEMPOTENCY_STALE_TIMEOUT
 from SiteRMLibs.MainUtilities import (
@@ -210,8 +209,8 @@ def _deltaRow(dbI, deltaId: str | None) -> dict | None:
     return delta if isinstance(delta, dict) else None
 
 
-def deriveState(dbI, row: dict, now: int) -> dict:
-    """Return the row with its state derived from the delta rows and the schedule; stored transitions are written back."""
+def deriveState(dbI, row: dict, now: int, active: dict | None = None) -> dict:
+    """Return the row with its state derived from the delta rows, the schedule and, when given, activeDeltas; stored transitions are written back."""
     state, error = row["state"], row["error"]
     if state == "deleting":
         delta = _deltaRow(dbI, row["reductionid"])
@@ -235,6 +234,9 @@ def deriveState(dbI, row: dict, now: int) -> dict:
             state = "activating"
     if state in LIVE_STATES and row["endtime"] <= now:
         state = "expired"
+    # Not stored: an activeDeltas row that is missing or being rewritten must not fail an intent for good.
+    if state == "activated" and active and "vsw" in active and not any(connid in active["vsw"] for connid in json.loads(row["connids"])):
+        state, error = "failed", "connection is not in the active configuration"
     return {**row, "state": state, "error": error}
 
 
@@ -243,6 +245,9 @@ def loadSiteState(deps, sitename: str) -> SiteState:
     config, dbI = deps["config"], deps["dbI"]
     try:
         if sitename not in _SWITCHES:
+            # Delayed: the switch backends open their log files at import, which must not stop the API from starting.
+            from SiteRMLibs.Backends.main import Switch  # pylint: disable=import-outside-toplevel
+
             _SWITCHES[sitename] = Switch(config, sitename)
         switchports = _SWITCHES[sitename].getinfo()["ports"]
     except Exception as ex:
@@ -505,12 +510,13 @@ async def listIntents(
     checkSite(deps, sitename)
     dbI, now = deps["dbI"], getUTCnow()
     search = [["sitename", sitename]]
+    active = loadActiveDeltas(deps)
     if state is None:
         rows = dbI.get("intents", search=search, orderby=["id", "DESC"], limit=limit, offset=offset)
-        rows = [deriveState(dbI, row, now) for row in rows]
+        rows = [deriveState(dbI, row, now, active) for row in rows]
     else:
         # The state is derived, so the filter has to see every row before the page is cut.
-        rows = [deriveState(dbI, row, now) for row in dbI.get("intents", search=search, orderby=["id", "DESC"])]
+        rows = [deriveState(dbI, row, now, active) for row in dbI.get("intents", search=search, orderby=["id", "DESC"])]
         rows = [row for row in rows if row["state"] == state][offset : offset + limit]
     return _json(request, {"intents": [_record(row, sitename) for row in rows], "limit": limit, "offset": offset})
 
@@ -616,7 +622,7 @@ async def getIntent(
     row = _getRow(deps["dbI"], sitename, intent_id)
     if row is None:
         return _problem(_notFound())
-    return _json(request, _record(deriveState(deps["dbI"], row, getUTCnow()), sitename), headers={"ETag": _etag(row)})
+    return _json(request, _record(deriveState(deps["dbI"], row, getUTCnow(), loadActiveDeltas(deps)), sitename), headers={"ETag": _etag(row)})
 
 
 @router.delete(

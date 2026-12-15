@@ -4,6 +4,7 @@
 import ipaddress
 from datetime import UTC, datetime
 
+from SiteFE.Intents.delta import CONN_LAYOUT
 from SiteFE.Intents.models import IntentError
 from SiteFE.Intents.network import (
     NO_END,
@@ -454,6 +455,7 @@ def _document(state: SiteState, intent: dict, conn: dict, window: tuple[int, int
                     "end": end,
                     "charge": charge,
                     "pool": pool,
+                    "vlanportLayout": CONN_LAYOUT,
                     "ports": [
                         {"node": node, "port": port, "uri": portUri(state, node, port), "role": "host" if nodeType(state, node) == "server" else "switch", "ip": ipByPort.get((node, port))}
                         for node, port in chosen["ports"]

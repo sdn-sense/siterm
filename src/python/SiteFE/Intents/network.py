@@ -329,13 +329,13 @@ def usedVlans(state: SiteState, node: str, start: int, end: int) -> set:
 
 
 def vlanHolder(state: SiteState, node: str, vlan: int, start: int, end: int) -> str | None:
-    """Return the port of node that holds vlan during start..end, '(system)' for a usedVLANs.system hit, or None."""
+    """Return the termination point of node that holds vlan during start..end, '(system)' for a usedVLANs.system hit, or None."""
     for _connid, entry in connections(state):
         if not _overlaps(entry, start, end):
             continue
         for port, data in _nodePorts(entry, node):
             if _toInt(_dict(data.get("hasLabel")).get("value")) == vlan:
-                return port
+                return findPort(state, node, port) or port
     return "(system)" if vlan in _systemVlans(state, node) else None
 
 
@@ -399,7 +399,7 @@ def _allLinks(state: SiteState) -> dict[tuple, dict]:
                 continue
             lport = findPort(state, name, val.get("portchannel") or key)
             rport = findPort(state, peer, rport)
-            if not lport or not rport:
+            if not lport or not rport or (name, lport) == (peer, rport):
                 continue
             ends = tuple(sorted([(name, lport), (peer, rport)]))
             link = found.setdefault(ends, {"id": f"{ends[0][0]},{ends[0][1]},{ends[1][0]},{ends[1][1]}", "a": ends[0], "b": ends[1], "down": False})
