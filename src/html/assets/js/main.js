@@ -189,7 +189,8 @@ function escapeHtml(string) {
 function mrmlSaver(dataIn, saveObj) {
     modCod = $("<code></code>");
     preCod = $("<pre></pre>");
-    splData = dataIn.split("\n");
+    // Deltas omit an empty addition or reduction, so the API returns null for that side.
+    splData = dataIn ? dataIn.split("\n") : ["(empty)"];
     for (var line in splData) {
         preCod.append(
             '<div class="row model-row">' + escapeHtml(splData[line]) + "</div>",
