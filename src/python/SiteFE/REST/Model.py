@@ -98,7 +98,7 @@ async def getModelInfo(
         description="The number of models to skip before returning results. Defaults to 0. Only applies if current is False.",
         ge=0,
     ),
-    rdfformat: Literal["turtle", "json-ld", "ntriples"] = Query("turtle", description="Model format: turtle, json-ld, ntriples."),
+    _rdfformat: Literal["ntriples"] = Query("ntriples", alias="rdfformat", description="Model format. Only ntriples is supported."),
     deps=Depends(apiReadDeps),
     _forbid=Depends(forbidExtraQueryParams("current", "summary", "encode", "limit", "offset", "rdfformat")),
 ):
@@ -119,7 +119,7 @@ async def getModelInfo(
             # Return 200 OK with model content
             headers = {"Last-Modified": httpdate(outmodels["insertdate"])}
             if not summary:
-                modContent = depGetModelContent(outmodels, rdfformat=rdfformat, encode=encode)
+                modContent = depGetModelContent(outmodels, encode=encode)
                 return APIResponse.genResponse(
                     request,
                     [
@@ -154,7 +154,7 @@ async def getModelInfo(
                 "href": f"{request.base_url}api/{sitename}/models/{model['uid']}",
             }
             if not summary:
-                tmpDict["model"] = depGetModelContent(model, rdfformat=rdfformat, encode=encode)
+                tmpDict["model"] = depGetModelContent(model, encode=encode)
             models.append(tmpDict)
         return APIResponse.genResponse(request, models, headers={"X-Total-Count": str(deps["dbI"].count("models"))})
     except ModelNotFound as ex:
@@ -182,7 +182,7 @@ async def getModelInfo(
                             "id": "744bdc40-6c09-11f0-a13b-00000004e9ab",
                             "creationTime": "2025-07-28T23:20:31.000+0000",
                             "href": "http://sense-dev-sdsc.nrp-nautilus.io/api/T2_US_SDSC_DEV/models/744bdc40-6c09-11f0-a13b-00000004e9ab",
-                            "model": "@prefix mrs: <http://schemas.ogf.org/mrs/2013/12/topology#> .\n@prefix nml: <http://schemas.ogf.org/nml/2013/03/base#> .\n@prefix schema1: <http://schemas.ogf.org/nml/2012/10/ethernet> .\n@prefix sd: <http://schemas.ogf.org/nsi/2013/12/services/definition#> .\n@prefix site: <urn:ogf:network:nrp-nautilus-dev.io:2025> .\n@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .\n\nsite: a nml:Topology ;\n    nml:hasNode <urn:ogf:network:nrp-nautilus-dev.io:2025:edgecore_s0>,\n        <urn:ogf:network:nrp-nautilus-dev.io:2025:node-2-6.sdsc.optiputer.net>,\n",
+                            "model": "<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://schemas.ogf.org/nml/2013/03/base#Topology> .\n<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://schemas.ogf.org/nml/2013/03/base#hasNode> <urn:ogf:network:nrp-nautilus-dev.io:2025:edgecore_s0> .\n<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://schemas.ogf.org/nml/2013/03/base#hasNode> <urn:ogf:network:nrp-nautilus-dev.io:2025:node-2-6.sdsc.optiputer.net> .\n",
                         }
                     }
                 },
@@ -213,7 +213,7 @@ async def getModelByID(
         description="Whether to return a summary of the model. Defaults to False.",
     ),
     encode: StrictBool = Query(False, description="Whether to encode the model. Defaults to False."),
-    rdfformat: Literal["turtle", "json-ld", "ntriples"] = Query("turtle", description="Model format: turtle, json-ld, ntriples."),
+    _rdfformat: Literal["ntriples"] = Query("ntriples", alias="rdfformat", description="Model format. Only ntriples is supported."),
     deps=Depends(apiReadDeps),
     _forbid=Depends(forbidExtraQueryParams("summary", "encode", "rdfformat")),
 ):
@@ -232,7 +232,7 @@ async def getModelByID(
         # Return 200 OK with model content
         headers = {"Last-Modified": httpdate(model["insertdate"])}
         if not summary:
-            modContent = depGetModelContent(model, rdfformat=rdfformat, encode=encode)
+            modContent = depGetModelContent(model, encode=encode)
             return APIResponse.genResponse(
                 request,
                 {

@@ -272,16 +272,12 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
         version = f"{now.year}-{now.month}-{now.day}:{now.hour}:{now.minute}:{now.second}"
         return f"{saveDir}/{version}.mrml"
 
-    def saveModel(self, saveName, onlymaster=False):
-        """Save Model."""
-        if not onlymaster:
-            for retmodeltype in ["json-ld", "ntriples", "turtle"]:
-                saveNameSub = f"{saveName}.{retmodeltype}"
-                with open(saveNameSub, "w", encoding="utf-8") as fd:
-                    fd.write(self.newGraph.serialize(format=retmodeltype))
-        # Save original file too
+    def saveModel(self, saveName):
+        """Save Model as N-Triples and return the serialized content."""
+        serialized = self.newGraph.serialize(format="ntriples")
         with open(saveName, "w", encoding="utf-8") as fd:
-            fd.write(self.newGraph.serialize(format="ntriples"))
+            fd.write(serialized)
+        return serialized
 
     def _addTopTology(self):
         """Add Main Topology definition to Model."""
@@ -368,10 +364,9 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
     def cleanModelDirectory(self):
         """Clean Model Directory."""
         saveDir = f"{self.config.get(self.sitename, 'privatedir')}/LookUpService/"
-        # Never age-prune the model the DB currently points at (or its
-        # .turtle/.json-ld/.ntriples siblings) - the REST layer serves those
-        # files by absolute path, so deleting them 500s every model request
-        # until the next model-diff cycle rewrites them.
+        # Never age-prune the model the DB currently points at - the REST layer
+        # serves that file by absolute path, so deleting it 500s every model
+        # request until the next model-diff cycle rewrites it.
         keepPrefix = ""
         currentModel, _ = getCurrentModel(self, False)
         if currentModel:
@@ -445,8 +440,7 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
         self.addDeltaInfo()
 
         saveName = self.getModelSavePath()
-        self.saveModel(saveName, onlymaster=True)
-        serialized = self.newGraph.serialize(format="ntriples")
+        serialized = self.saveModel(saveName)
         hashNum = generateHash(serialized)
 
         self.logger.info("Checking if new model is different from previous")
@@ -461,7 +455,6 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
             if modelinDB[0]["insertdate"] < int(getUTCnow() - 3600):
                 # Force to update model every hour, Even there is no update;
                 self.logger.info("Forcefully update model in db as it is older than 1h")
-                self.saveModel(saveName)
                 self.dbI.insert("models", [lastKnownModel])
                 self.modelDiffCounter = 0
                 self.modelDiffCounterStart = 0
@@ -488,7 +481,6 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
                 self.modelDiffCounterStart = now
                 self.modelDiffCounter = 0
             self.modelDiffCounter += 1
-            self.saveModel(saveName)
             self.dbI.insert("models", [lastKnownModel])
             speedup = True
 

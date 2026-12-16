@@ -169,13 +169,10 @@ async def depAuthenticate(request: Request):
 
 
 def depGetModelContent(dbentry, **kwargs):
-    """Get model content based on db entry."""
-    rettype = kwargs.get("rdfformat", "turtle")
-    if rettype not in ["json-ld", "ntriples", "turtle"]:
-        raise ModelNotFound(f"Model type {rettype} is not supported. Supported: json-ld, ntriples, turtle")
+    """Get N-Triples model content based on db entry."""
     if kwargs.get("encode", False):
-        return encodebase64(getAllFileContent(f"{dbentry['fileloc']}.{rettype}"))
-    return getAllFileContent(f"{dbentry['fileloc']}.{rettype}")
+        return encodebase64(getAllFileContent(dbentry["fileloc"]))
+    return getAllFileContent(dbentry["fileloc"])
 
 
 def depGetModel(dbI, **kwargs):

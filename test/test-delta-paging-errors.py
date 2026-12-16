@@ -130,7 +130,7 @@ class GetModelsEndpointTest(DBTestCase):
     def _call(self, **kwargs):
         """Call getModelInfo and return (status, body, headers)."""
         request = SimpleNamespace(headers={"accept": "application/json"}, base_url="http://fe/")
-        params = {"current": False, "summary": True, "encode": True, "limit": 2, "offset": 0, "rdfformat": "turtle", "deps": self.deps, "_forbid": None}
+        params = {"current": False, "summary": True, "encode": True, "limit": 2, "offset": 0, "_rdfformat": "ntriples", "deps": self.deps, "_forbid": None}
         params.update(kwargs)
         resp = asyncio.run(Model.getModelInfo(request, sitename=SITENAME, **params))
         return resp.status_code, json.loads(resp.body), resp.headers
