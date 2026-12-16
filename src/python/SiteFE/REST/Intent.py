@@ -289,14 +289,14 @@ def _notReady(deps) -> JSONResponse | None:
     return _problem(IntentError(503, "not-ready", "Not ready", "API is not in a ready state to accept requests. Retry later."))
 
 
-async def _sendDelta(request: Request, deps, sitename: str, deltaId: str, field: str, turtle: str) -> None:
+async def _sendDelta(request: Request, deps, sitename: str, deltaId: str, field: str, ntriples: str) -> None:
     """Submit a delta to PolicyService and commit it; raise IntentError on timeout or rejection."""
     dbI = deps["dbI"]
     try:
         modelId = depGetModel(dbI, limit=1, orderby=["insertdate", "DESC"])[0]["uid"]
     except ModelNotFound as ex:
         raise IntentError(503, "model-unavailable", "Model unavailable", "No model is available yet. Retry later.") from ex
-    out = await _submitToPolicyService(request, deps, sitename, DeltaItem(id=deltaId, modelId=modelId, **{field: turtle}))
+    out = await _submitToPolicyService(request, deps, sitename, DeltaItem(id=deltaId, modelId=modelId, **{field: ntriples}))
     if out is None:
         raise IntentError(504, "accept-timeout", "Accept timeout", "PolicyService did not answer in time")
     if out.get("State") != "accepted":
@@ -368,9 +368,9 @@ async def _resolveAndSubmit(request: Request, deps, sitename: str, intent: Inten
     """Resolve the intent, submit and commit its addition delta; return (resolved, delta id, connection ids, ...)."""
     state = loadSiteState(deps, sitename)
     resolved = await asyncio.to_thread(resolveIntent, state, intent.toResolverDict(state.now))
-    turtle, connids = buildDelta(state, resolved, uid)
+    ntriples, connids = buildDelta(state, resolved, uid)
     deltaId = str(uuid.uuid4())
-    await _sendDelta(request, deps, sitename, deltaId, "addition", turtle)
+    await _sendDelta(request, deps, sitename, deltaId, "addition", ntriples)
     return resolved, deltaId, connids, ""
 
 
@@ -664,9 +664,9 @@ async def deleteIntent(
         try:
             resolved = json.loads(row["resolved"])
             resolved["connections"][0]["_internal"].update({"start": row["starttime"], "end": row["endtime"]})
-            turtle, _ = buildDelta(loadSiteState(deps, sitename), resolved, row["uid"])
+            ntriples, _ = buildDelta(loadSiteState(deps, sitename), resolved, row["uid"])
             reductionId = str(uuid.uuid4())
-            await _sendDelta(request, deps, sitename, reductionId, "reduction", turtle)
+            await _sendDelta(request, deps, sitename, reductionId, "reduction", ntriples)
         except IntentError as ex:
             return _problem(ex)
         except Exception:

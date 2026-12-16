@@ -1065,7 +1065,7 @@ class PolicyService(RDFHelper, Timing, BWService):
                 toDict["Error"] = getError(ex)
                 self.stateMachine.failed(self.dbI, toDict)
                 return toDict
-        except IOError as ex:
+        except (IOError, NotFoundError) as ex:
             toDict["State"] = "failed"
             toDict["Error"] = getError(ex)
             self.stateMachine.failed(self.dbI, toDict)

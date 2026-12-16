@@ -650,20 +650,15 @@ def getDBConnObj():
 
 
 def parseRDFFile(modelFile):
-    """Parse model file and return Graph."""
-    formats = ["ntriples", "turtle", "json-ld"]
-    exclist = []
+    """Parse an N-Triples model or delta file and return Graph."""
     if not os.path.isfile(modelFile):
         raise NotFoundError("Model file is not present on the system.")
-    for fmt in formats:
-        try:
-            graph = Graph()
-            graph.parse(modelFile, format=fmt)
-            return graph
-        except Exception as ex:  # pylint: disable=broad-except
-            exclist.append(f"Failed to parse with format: {fmt}. Error: {ex}")
-            print(f"Full traceback: {traceback.format_exc()}")
-    raise NotFoundError(f"Model file {modelFile} could not be parsed with any format: {formats}. Please check the file format or content. All exceptions: {exclist}")
+    try:
+        graph = Graph()
+        graph.parse(modelFile, format="ntriples")
+        return graph
+    except Exception as ex:  # pylint: disable=broad-except
+        raise NotFoundError(f"Model file {modelFile} is not valid N-Triples, the only supported RDF format. Error: {ex}") from ex
 
 
 def getCurrentModel(cls, raiseException=False):

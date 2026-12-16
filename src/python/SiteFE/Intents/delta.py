@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Path builder delta generation: turtle addition delta for a resolved connection."""
+"""Path builder delta generation: N-Triples addition delta for a resolved connection."""
 
 from rdflib import RDF, Graph, Literal, Namespace, URIRef
 from rdflib.namespace import XSD
@@ -63,7 +63,7 @@ def _vlanPort(graph: Graph, port: dict, vlan: int, bw: dict, tag: str, window: t
 
 
 def buildDelta(state: SiteState, resolved: dict, connuuid: str) -> tuple[str, list[str]]:
-    """Return (turtle, subnet URIs) of the addition delta for resolved['connections'][0]."""
+    """Return (N-Triples, subnet URIs) of the addition delta for resolved['connections'][0]."""
     conn = resolved["connections"][0]
     internal = conn["_internal"]
     window = (internal["start"], internal["end"])
@@ -102,6 +102,6 @@ def buildDelta(state: SiteState, resolved: dict, connuuid: str) -> tuple[str, li
         graph.add((va, NML.isAlias, vb))
         graph.add((vb, NML.isAlias, va))
     try:
-        return graph.serialize(format="turtle"), subnets
+        return graph.serialize(format="ntriples"), subnets
     except Exception as ex:
         raise IntentError(500, "delta-build-failed", "Delta build failed", "The delta could not be serialized.") from ex

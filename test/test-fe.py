@@ -396,9 +396,7 @@ class TestUtils(unittest.TestCase):
             ["current", True, 200, "OK"],
             ["oldview", True, 200, "OK"],
             ["encode", True, 200, "OK"],
-            ["model", "turtle", 200, "OK"],
-            ["model", "json-ld", 200, "OK"],
-            ["model", "ntriples", 200, "OK"],
+            ["rdfformat", "ntriples", 200, "OK"],
             ["summary", False, 200, "OK"],
             ["current", False, 200, "OK"],
             ["oldview", False, 200, "OK"],
@@ -406,6 +404,9 @@ class TestUtils(unittest.TestCase):
             ["model", "dummyRandom", 400, "Bad Request"],
         ]
         url = f"/api/{self.PARAMS['sitename']}/models"
+        for fmt in ["turtle", "json-ld", "dummyRandom"]:
+            out = makeRequest(self, f"{url}?rdfformat={fmt}", {"verb": "GET", "data": {}})
+            self.assertEqual(out[1], 422, msg=f"Model format {fmt} must be rejected. Output: {out}")
         for option in options:
             tmpurl = url + f"?{option[0]}={option[1]}"
             out = makeRequest(self, tmpurl, {"verb": "GET", "data": {}})

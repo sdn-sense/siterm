@@ -5,10 +5,8 @@ $(document).ready(function() {
 });
 
 function loadModel(modelID, sitename) {
-    const formats = ["json-ld", "turtle", "ntriples"];
+    const formats = ["ntriples"];
     const formatTitles = {
-        "json-ld": "JSON-LD",
-        turtle: "Turtle",
         ntriples: "N-Triples",
     };
 
