@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# pylint: disable=E1101
+# pylint: disable=E1101, too-many-lines, too-many-instance-attributes, too-many-locals, too-many-branches, too-many-nested-blocks
 """
     SNMPMonitoring gets all information from switches using SNMP and writes to DB.
 
@@ -19,6 +19,7 @@ Authors:
 Date: 2022/11/21
 """
 
+import configparser
 import copy
 import os
 import sys
@@ -26,7 +27,6 @@ import sys
 from easysnmp import Session
 from easysnmp.exceptions import EasySNMPTimeoutError, EasySNMPUnknownObjectIDError
 from prometheus_client import CollectorRegistry, Enum, Gauge, Info, generate_latest
-from SiteRMLibs.ArchifyTopology import portKey
 from SiteRMLibs.Backends.generalFunctions import operStatusHealthy
 from SiteRMLibs.Backends.main import Switch
 from SiteRMLibs.CustomExceptions import SNMP_TIMEOUT, SNMP_UNKNOWN_OID
@@ -50,6 +50,7 @@ from SiteRMLibs.MainUtilities import (
     jsondumps,
 )
 from SiteRMLibs.MemDiskStats import MemDiskStats
+from SiteRMLibs.TopologyGraph import portKey
 from SiteRMLibs.Warnings import Warnings
 
 
@@ -60,7 +61,7 @@ class Topology:
         self.config = config
         self.sitename = sitename
         self.logger = getLoggingObject(config=self.config, service="SNMPMonitoring")
-        self.dbI = getVal(getDBConn("SNMPMonitoring", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("SNMPMonitoring", self), sitename=self.sitename)
         self.diragent = contentDB()
         self.topodir = os.path.join(self.config.get(sitename, "privatedir"), "Topology")
 
@@ -115,6 +116,13 @@ class Topology:
         return {} if healthy or "unknown" in (operstatus.lower(), lineprotocol.lower()) else {"down": True}
 
     @staticmethod
+    def _aliasDomain(alias):
+        """Domain of an isAlias URN, with or without the urn:ogf:network: prefix"""
+        parts = str(alias).split(":")
+        rest = parts[3:] if parts[:3] == ["urn", "ogf", "network"] else parts
+        return rest[0] if rest else str(alias)
+
+    @staticmethod
     def _isLocalAlias(alias, domain, localDevices):
         """True if an isAlias URN (urn:ogf:network:<domain>:<year>:<device>:<port>) points to a device of this site"""
         parts = str(alias).split(":")
@@ -141,8 +149,8 @@ class Topology:
             link["membersdown"] = [member for member in members if self._downInfo(workdata, sw, member)]
         return link
 
-    def getWANLinks(self, incr, workdata, localDevices):
-        """Get WAN Links for visualization: ports marked wanlink, and isAlias ports that lead outside the site"""
+    def getWANLinks(self, incr, workdata, localDevices, hostAliases=()):
+        """Get WAN Links for visualization: ports marked wanlink, isAlias ports that lead outside the site, and host isAlias interfaces no switch reported"""
         wan_links = {}
         domain = self.config["MAIN"].get(getSiteNameFromConfig(self.config), {}).get("domain", "")
         for sw, portname, val in self._configPorts():
@@ -161,6 +169,16 @@ class Topology:
             )
             wan_links[f"wan{incr}"]["topo"].setdefault(val["isAlias"].split(":")[-1], self._portLink(workdata, sw, portname, val))
             incr += 1
+        for host, intf, alias, speed in hostAliases:
+            if self._isLocalAlias(alias, domain, localDevices):
+                continue
+            parts = alias.split(":")
+            peer = self._aliasDomain(alias)
+            if peer not in wan_links:
+                wan_links[peer] = {"_id": incr, "topo": {}, "DeviceInfo": {"type": "cloud", "name": peer}}
+                incr += 1
+            remote = ":".join(part.split("+")[-1] for part in parts[-2:])
+            wan_links[peer]["topo"][remote] = {"device": host, "port": {"isAlias": alias}, "localport": intf, "bandwidth": speed}
         return wan_links
 
     @staticmethod
@@ -202,16 +220,34 @@ class Topology:
             lan_links[name]["topo"][portname] = self._portLink(workdata, sw, portname, val)
         return lan_links
 
+    @staticmethod
+    def _hostPortSpeed(netinfo, port):
+        """Get Port Speed from Host NetInfo"""
+        bw = netinfo.get(port, {}).get("bwParams", {}).get("portSpeed", 0)
+        if bw:
+            return bw
+        return netinfo.get(port, {}).get("bwParams", {}).get("maximumCapacity", 0)
+
+    def _linkHostInterfaces(self, hostname, hostconfig, netinfo, hout, workdata):
+        """Link host interfaces no switch reported through LLDP: to the configured switch port, else return their isAlias as (host, interface, alias, speed)"""
+        aliases = []
+        for intf in hostconfig.get("agent", {}).get("interfaces", []):
+            if intf in hout["topo"]:
+                continue
+            swintf = hostconfig.get(intf, {}).get("port", "")
+            switch = hostconfig.get(intf, {}).get("switch", "")
+            alias = netinfo.get(intf, {}).get("isAlias") or hostconfig.get(intf, {}).get("isAlias")
+            if switch and swintf:
+                hout["topo"][intf] = {"device": switch, "port": swintf, "bandwidth": self._hostPortSpeed(netinfo, intf)}
+                hout["topo"][intf].update(self._lagInfo(workdata, switch, swintf, "remoteportchannel"))
+                hout["topo"][intf].update(self._downInfo(workdata, switch, swintf))
+                print(hout["topo"][intf])
+            elif alias:
+                aliases.append((hostname, intf, alias, self._hostPortSpeed(netinfo, intf)))
+        return aliases
+
     def gettopology(self):
         """Return all Switches information"""
-
-        def getHostPortSpeed(netinfo, port):
-            """Get Port Speed from Host NetInfo"""
-            bw = netinfo.get(port, {}).get("bwParams", {}).get("portSpeed", 0)
-            if bw:
-                return bw
-            return netinfo.get(port, {}).get("bwParams", {}).get("maximumCapacity", 0)
-
         workdata = {}
         incr = 0
         # Get all Switch information
@@ -257,6 +293,7 @@ class Topology:
                     swout["topo"][key].update(self._downInfo(workdata, switch, key))
                     print(swout["topo"][key])
         # Now lets get host information
+        hostAliases = []
         for host in self.dbI.get("hosts", orderby=["updatedate", "DESC"], limit=100):
             parsedInfo = self.diragent.getFileContentAsJson(host.get("hostinfo", ""))
             hostconfig = parsedInfo.get("Summary", {}).get("config", {})
@@ -285,29 +322,14 @@ class Topology:
                             {
                                 "device": remSwitch["switch"],
                                 "port": remPort,
-                                "bandwidth": getHostPortSpeed(netinfo, intf) or vals.get("speed", 0),
+                                "bandwidth": self._hostPortSpeed(netinfo, intf) or vals.get("speed", 0),
                             },
                         )
                         hout["topo"][intf].update(self._lagInfo(workdata, remSwitch["switch"], remPort, "remoteportchannel"))
                         hout["topo"][intf].update(self._downInfo(workdata, remSwitch["switch"], remPort))
                         print(hout["topo"][intf])
-            else:
-                for intf in hostconfig.get("agent", {}).get("interfaces", []):
-                    swintf = hostconfig.get(intf, {}).get("port", "")
-                    switch = hostconfig.get(intf, {}).get("switch", "")
-                    if switch and swintf:
-                        hout["topo"].setdefault(
-                            intf,
-                            {
-                                "device": switch,
-                                "port": swintf,
-                                "bandwidth": getHostPortSpeed(netinfo, intf),
-                            },
-                        )
-                        hout["topo"][intf].update(self._lagInfo(workdata, switch, swintf, "remoteportchannel"))
-                        hout["topo"][intf].update(self._downInfo(workdata, switch, swintf))
-                        print(hout["topo"][intf])
-        wanLinks = self.getWANLinks(incr, workdata, set(out))
+            hostAliases += self._linkHostInterfaces(hostname, hostconfig, netinfo, hout, workdata)
+        wanLinks = self.getWANLinks(incr, workdata, set(out), hostAliases)
         lanLinks = self.getLANLinks(incr + len(wanLinks), workdata, out)
         out.update(wanLinks)
         out.update(lanLinks)
@@ -370,7 +392,7 @@ class ActiveWrapper:
     def loopActKey(self, tkey, out):
         """Loop over vsw/rst key"""
         for key, vals in out.get("output", {}).get(tkey, {}).items():
-            self._activeLooper(vals, **{"action": tkey, "key0": key, "level": 0})
+            self._activeLooper(vals, action=tkey, key0=key, level=0)
 
     def generateReport(self, out):
         """Generate output"""
@@ -389,7 +411,7 @@ class PromOut:
         self.config = config
         self.sitename = sitename
         self.logger = getLoggingObject(config=self.config, service="SNMPMonitoring")
-        self.dbI = getVal(getDBConn("SNMPMonitoring", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("SNMPMonitoring", self), sitename=self.sitename)
         self.diragent = contentDB()
         self.timenow = int(getUTCnow())
         self.activeAPI = ActiveWrapper()
@@ -444,7 +466,7 @@ class PromOut:
         for hostname, hostDict in self.diskMonitor.items():
             for fs, stats in hostDict.get("Values", {}).items():
                 tmpfs = fs
-                if "Mounted_on" in stats and stats["Mounted_on"]:
+                if stats.get("Mounted_on"):
                     tmpfs = stats["Mounted_on"]
                 for key, val in stats.items():
                     labels = {"filesystem": tmpfs, "key": key, "hostname": hostname}
@@ -482,11 +504,11 @@ class PromOut:
             if int(self.timenow - hostDict["updatedate"]) > SERVICE_DOWN_TIMEOUT:
                 self.logger.warning(f"Host {host} did not update in the last {SERVICE_DOWN_TIMEOUT // 60} minutes. Skipping.")
                 continue
-            if "CertInfo" in hostDict.get("hostinfo", {}).keys():
+            if "CertInfo" in hostDict.get("hostinfo", {}):
                 for key in ["notAfter", "notBefore"]:
                     keys = {"hostname": host, "Key": key}
                     agentCertValid.labels(**keys).set(hostDict["hostinfo"]["CertInfo"].get(key, 0))
-            if "ArpInfo" in hostDict.get("hostinfo", {}).keys() and hostDict["hostinfo"]["ArpInfo"].get("arpinfo"):
+            if "ArpInfo" in hostDict.get("hostinfo", {}) and hostDict["hostinfo"]["ArpInfo"].get("arpinfo"):
                 self._addHostArpInfo(arpState, host, hostDict["hostinfo"]["ArpInfo"]["arpinfo"])
 
     def __getSwitchErrors(self, registry):
@@ -619,15 +641,13 @@ class PromOut:
                 if key == "macs":
                     if "vlans" in val:
                         for key1, macs in val["vlans"].items():
-                            incr = 0
-                            for macaddr in macs:
+                            for incr, macaddr in enumerate(macs):
                                 labels = {
                                     "vlan": key1,
                                     "hostname": item["hostname"],
                                     "incr": str(incr),
                                 }
                                 macState.labels(**labels).info({"macaddress": macaddr})
-                                incr += 1
                     continue
                 keys = {
                     "ifDescr": val.get("ifDescr", ""),
@@ -693,7 +713,7 @@ class PromOut:
             if not netstatus:
                 netstatus = "unset"
             netState.labels(**genStatusLabels(item)).state(netstatus)
-            if "uri" in item and item["uri"]:
+            if item.get("uri"):
                 for key in [
                     "availableCapacity",
                     "granularity",
@@ -771,7 +791,6 @@ class PromOut:
         registry = self.__cleanRegistry()
         self.__getServiceStates(registry)
         data = generate_latest(registry)
-        del registry  # Explicit dereference of Collector Registry
         fname = os.path.join(self.snmpdir, "snmpinfo.txt")
         self.diragent.dumpFileContent(fname, data)
 
@@ -785,7 +804,7 @@ class SNMPMonitoring(Warnings):
         self.logger = getLoggingObject(config=self.config, service="SNMPMonitoring")
         self.sitename = sitename
         self.switch = Switch(config, sitename)
-        self.dbI = getVal(getDBConn("SNMPMonitoring", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("SNMPMonitoring", self), sitename=self.sitename)
         self.diragent = contentDB()
         self.switches = {}
         self.session = None
@@ -889,7 +908,7 @@ class SNMPMonitoring(Warnings):
         try:
             if int(vlan) in self.config.get(host, "vlan_range_list"):
                 return True
-        except Exception:
+        except (configparser.Error, TypeError, ValueError):
             return False
         return False
 
