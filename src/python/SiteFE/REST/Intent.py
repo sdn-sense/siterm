@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+# ruff: noqa: B008, N999, PIE800, UP006, UP035, UP045
 # pylint: disable=line-too-long, too-many-arguments, too-many-positional-arguments, too-many-locals, too-many-return-statements, broad-exception-caught
 """
 Path builder (intents) API Calls
@@ -18,13 +18,34 @@ import uuid
 from typing import Any, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    Depends,
+    Header,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 from SiteFE.Intents.delta import buildDelta
-from SiteFE.Intents.models import NAME_RE, PORT_RE, IntentError, intentSchema, validationProblem
+from SiteFE.Intents.models import (
+    NAME_RE,
+    PORT_RE,
+    IntentError,
+    intentSchema,
+    validationProblem,
+)
 from SiteFE.Intents.models import Intent as IntentRequest
-from SiteFE.Intents.network import MAX_VLAN, NO_END, SiteState, networkExport, withoutConnection
+from SiteFE.Intents.network import (
+    MAX_VLAN,
+    NO_END,
+    SiteState,
+    networkExport,
+    withoutConnection,
+)
 from SiteFE.Intents.resolver import _rfc3339, pinnedIntent, resolveIntent
 from SiteFE.REST.Delta import (
     DeltaItem,
@@ -46,7 +67,6 @@ from SiteFE.REST.dependencies import (
     forbidExtraQueryParams,
 )
 from SiteFE.REST.Topo import GRAPH_HEADERS, graphPage, loadActiveDeltas, loadTopology
-from SiteRMLibs.TopologyGraph import buildGraph, portKey, summarizeServiceStates
 from SiteRMLibs.CustomExceptions import ModelNotFound, WrongInputError
 from SiteRMLibs.DefaultParams import IDEMPOTENCY_STALE_TIMEOUT
 from SiteRMLibs.MainUtilities import (
@@ -56,6 +76,7 @@ from SiteRMLibs.MainUtilities import (
     getstartupconfig,
     getUTCnow,
 )
+from SiteRMLibs.TopologyGraph import buildGraph, portKey, summarizeServiceStates
 from sqlalchemy.exc import IntegrityError
 
 router = APIRouter()

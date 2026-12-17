@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+# pylint: disable=too-many-instance-attributes,too-few-public-methods,too-many-locals
 """Path builder network view: site state, port facts, reservations, link graph and RFC 8345 export."""
 
 import ipaddress
@@ -7,9 +7,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from SiteRMLibs.TopologyGraph import portKey
 from SiteRMLibs.BWService import BWService
 from SiteRMLibs.ipaddr import replaceSpecialSymbols
+from SiteRMLibs.TopologyGraph import portKey
 
 NO_END = 2147483647
 BW_CLASSES = ("guaranteedCapped", "softCapped", "bestEffort")

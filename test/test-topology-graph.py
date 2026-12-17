@@ -104,7 +104,7 @@ class TopologyGraphTest(unittest.TestCase):
             "host1": {"DeviceInfo": {"type": "server"}, "topo": {}},
         }
         with mock.patch.object(Intent, "loadTopology", return_value=topology):
-            graph = Intent._pathGraph({"dbI": StubDB()}, "T0_TEST", "preview", [("sw1", "p1"), ("host1", "h1")], 800)
+            graph = Intent._pathGraph({"dbI": StubDB()}, "T0_TEST", "preview", [("sw1", "p1"), ("host1", "h1")], 800)  # pylint: disable=protected-access
         self.assertEqual(set(graph), {"name", "subtitle", "status", "nodes", "edges"})
         self.assertEqual({node["id"] for node in graph["nodes"]}, {"sw1", "host1"})
         self.assertEqual(graph["edges"][0]["vlans"], ["800"])
