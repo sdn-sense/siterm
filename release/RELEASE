@@ -40,6 +40,7 @@ Changes since `1.6.7-pre2` (2026-11-30 → 2026-12-13), across `siterm` and rela
 
 **React Flow site topology viewer**
 - Replaced the Node.js/Archify diagram with a pre-built React Flow viewer and removed the legacy `/topo/archify` endpoint. Autogole monitoring uses the new `/topo/graph` API and the same viewer. Host interfaces use configured switch ports or aliases when LLDP does not identify a switch, and warning and down states remain visible on nodes and links.
+- Intent previews and saved intent diagrams (including paths that are not active yet) use the same React Flow viewer and graph JSON instead of the removed renderer, without breaking their existing URL links. Empty configured switch/LAN placeholders are removed unless they connect to real devices.
 
 **QoS Stop: pause Agent QoS for the whole site (Frontend, admin only)**
 - `SiteFE/REST/QoSStop.py` (new), `qosstop.html` (new): the web UI has a new **Admin → QoS Stop** page, backed by `/api/{sitename}/qosstop`. `GET` returns the stop in effect (any reader); `POST` records one and `DELETE` removes it (admin only).

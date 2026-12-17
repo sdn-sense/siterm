@@ -11,6 +11,8 @@ Email                   : jbalcas (at) es (dot) net
 Date                    : 2025/07/14
 """
 
+import html
+import json
 import os
 from typing import List, Optional
 
@@ -38,6 +40,22 @@ from SiteRMLibs.TopologyGraph import (
 router = APIRouter()
 
 startupConfig = getstartupconfig()
+GRAPH_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+
+
+def graphPage(url, method="GET", body=None):
+    """Return an HTML page that fetches graph JSON with the user's credentials and feeds the sandboxed React viewer."""
+    if method not in {"GET", "POST"}:
+        raise ValueError("topology graph requests must be GET or POST")
+    payload = json.dumps(body, separators=(",", ":")) if body is not None else ""
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Topology graph</title>
+<style>html,body{{height:100%;margin:0}}iframe{{display:block;width:100%;height:100%;border:0}}</style></head>
+<body data-url="{html.escape(url)}" data-method="{method}" data-body="{html.escape(payload)}">
+<p id="topology-status" role="status">Loading topology…</p>
+<iframe id="topology-frame" title="Topology graph" src="/topology/embed.html" sandbox="allow-scripts allow-downloads"></iframe>
+<script src="/assets/js/page/topoframe.js"></script>
+</body></html>"""
 
 
 def loadTopology(deps, sitename):

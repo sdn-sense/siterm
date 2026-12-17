@@ -5,6 +5,7 @@ import json
 import os
 import tempfile
 import unittest
+from html.parser import HTMLParser
 from unittest import mock
 
 with tempfile.NamedTemporaryFile("w", suffix=".yaml") as _conf:
@@ -16,7 +17,7 @@ with tempfile.NamedTemporaryFile("w", suffix=".yaml") as _conf:
         mock.patch("SiteRMLibs.MainUtilities.getDBConnObj"),
         mock.patch("SiteRMLibs.Auth.AuthHandler"),
     ):
-        from SiteFE.REST import Topo
+        from SiteFE.REST import Intent, Topo
         from SiteRMLibs.TopologyGraph import buildGraph
 
 
@@ -89,6 +90,57 @@ class TopologyGraphTest(unittest.TestCase):
     def test_legacy_archify_route_is_removed(self):
         """The graph API supersedes the legacy HTML renderer and its endpoint."""
         self.assertNotIn("/{sitename}/topo/archify", {route.path for route in Topo.router.routes})
+
+    def test_intent_api_imports_graph_support(self):
+        """Loading the intent API must not require the deleted renderer, and preview graph JSON must exist."""
+        routes = {route.path for route in Intent.router.routes}
+        self.assertIn("/{sitename}/topo/graph/preview", routes)
+        self.assertIn("/{sitename}/intents/{intent_id}/archify", routes)
+
+    def test_preview_path_becomes_graph_json(self):
+        """Preview hops produce the same graph schema and VLAN labels as the actual site graph."""
+        topology = {
+            "sw1": {"DeviceInfo": {"type": "switch", "errors": 0}, "topo": {"p1": {"device": "host1", "port": {}, "localport": "h1", "bandwidth": 100000}}},
+            "host1": {"DeviceInfo": {"type": "server"}, "topo": {}},
+        }
+        with mock.patch.object(Intent, "loadTopology", return_value=topology):
+            graph = Intent._pathGraph({"dbI": StubDB()}, "T0_TEST", "preview", [("sw1", "p1"), ("host1", "h1")], 800)
+        self.assertEqual(set(graph), {"name", "subtitle", "status", "nodes", "edges"})
+        self.assertEqual({node["id"] for node in graph["nodes"]}, {"sw1", "host1"})
+        self.assertEqual(graph["edges"][0]["vlans"], ["800"])
+
+    def test_stored_intent_graph_uses_its_saved_path(self):
+        """Saved intent diagrams do not depend on an active-delta connection or the old HTML renderer."""
+        topology = {
+            "sw1": {"DeviceInfo": {"type": "switch", "errors": 0}, "topo": {"p1": {"device": "host1", "port": {}, "localport": "h1", "bandwidth": 100000}}},
+            "host1": {"DeviceInfo": {"type": "server"}, "topo": {}},
+        }
+        row = {"uid": "saved-intent", "resolved": json.dumps({"connections": [{"path": [{"node": "sw1", "port": "p1"}, {"node": "host1", "port": "h1"}], "vlan_tag": 900}]})}
+        request = mock.Mock(headers={"accept": "application/json"})
+        with mock.patch.object(Intent, "_getRow", return_value=row), mock.patch.object(Intent, "loadTopology", return_value=topology):
+            response = asyncio.run(Intent.getIntentGraphData(request, "T0_TEST", row["uid"], {"dbI": StubDB(), "config": {"MAIN": {"T0_TEST": {}}}}))
+        graph = json.loads(response.body)
+        self.assertEqual({node["id"] for node in graph["nodes"]}, {"sw1", "host1"})
+        self.assertEqual(graph["edges"][0]["vlans"], ["900"])
+        self.assertEqual(response.headers["cache-control"], "no-store")
+
+    def test_graph_page_safely_passes_json_to_the_sandboxed_viewer(self):
+        """URL and body attributes carry only the graph request, never user data as new markup."""
+        class Parser(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.attributes = {}
+
+            def handle_starttag(self, tag, attrs):
+                self.attributes.setdefault(tag, []).append(dict(attrs))
+
+        expected = {"path": [{"node": "sw1", "port": "</script>port"}], "vlan_tag": 123}
+        parser = Parser()
+        parser.feed(Topo.graphPage("/api/T0_TEST/topo/graph/preview", "POST", expected))
+        self.assertEqual(parser.attributes["iframe"][0]["sandbox"], "allow-scripts allow-downloads")
+        self.assertEqual(parser.attributes["script"][0]["src"], "/assets/js/page/topoframe.js")
+        self.assertEqual(json.loads(parser.attributes["body"][0]["data-body"]), expected)
+        self.assertEqual(len(parser.attributes["script"]), 1)
 
 
 if __name__ == "__main__":

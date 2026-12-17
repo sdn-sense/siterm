@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from SiteRMLibs.ArchifyTopology import portKey
+from SiteRMLibs.TopologyGraph import portKey
 from SiteRMLibs.BWService import BWService
 from SiteRMLibs.ipaddr import replaceSpecialSymbols
 

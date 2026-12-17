@@ -30,7 +30,7 @@ from SiteFE.Intents.network import (
     vlanHolder,
     vlanSet,
 )
-from SiteRMLibs.ArchifyTopology import portKey
+from SiteRMLibs.TopologyGraph import portKey
 from SiteRMLibs.DefaultParams import SERVICE_NOACCEPT_TIMEOUT
 
 MAX_NODES = 12
