@@ -351,7 +351,7 @@ def usedBandwidth(state: SiteState, node: str, port: str, start: int, end: int) 
                 continue
             try:
                 total += BWService.convertToRate(svc)[0]
-            except Exception:  # noqa: BLE001, S112  pylint: disable=broad-exception-caught
+            except Exception:  # noqa: S112  pylint: disable=broad-exception-caught
                 continue  # malformed reservation data must not break the export
     return total
 

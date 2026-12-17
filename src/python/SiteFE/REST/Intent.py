@@ -1,5 +1,5 @@
-# ruff: noqa: B008, N999, PIE800, UP006, UP035, UP045
-# pylint: disable=line-too-long, too-many-arguments, too-many-positional-arguments, too-many-locals, too-many-return-statements, broad-exception-caught
+# ruff: noqa: B008, N999
+# pylint: disable=line-too-long, too-many-arguments, too-many-positional-arguments, too-many-locals, too-many-return-statements, too-few-public-methods, broad-exception-caught
 """
 Path builder (intents) API Calls
 Title                   : siterm
