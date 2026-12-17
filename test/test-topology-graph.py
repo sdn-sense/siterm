@@ -126,12 +126,17 @@ class TopologyGraphTest(unittest.TestCase):
 
     def test_graph_page_safely_passes_json_to_the_sandboxed_viewer(self):
         """URL and body attributes carry only the graph request, never user data as new markup."""
+
         class Parser(HTMLParser):
+            """Collect tag attributes to validate the graph-page interface."""
+
             def __init__(self):
+                """Initialize the collected tag attributes."""
                 super().__init__()
                 self.attributes = {}
 
             def handle_starttag(self, tag, attrs):
+                """Collect this opening tag's attributes."""
                 self.attributes.setdefault(tag, []).append(dict(attrs))
 
         expected = {"path": [{"node": "sw1", "port": "</script>port"}], "vlan_tag": 123}
