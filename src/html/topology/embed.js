@@ -22519,7 +22519,7 @@
 		});
 	}
 	function cloneInputValue(nativeNode, clonedNode) {
-		if (isInstanceOfElement(nativeNode, HTMLTextAreaElement)) clonedNode.innerHTML = nativeNode.value;
+		if (isInstanceOfElement(nativeNode, HTMLTextAreaElement)) clonedNode.textContent = nativeNode.value;
 		if (isInstanceOfElement(nativeNode, HTMLInputElement)) clonedNode.setAttribute("value", nativeNode.value);
 	}
 	function cloneSelectValue(nativeNode, clonedNode) {
