@@ -290,7 +290,7 @@ async def getarchify(
     switch: Optional[List[str]] = Query(None, description="Only include these switches (repeatable)."),
     server: Optional[List[str]] = Query(None, description="Only include these servers (repeatable)."),
     path: Optional[str] = Query(None, max_length=1024, description="Only show the devices and links of this active L2 connection id."),
-    view: Literal["full", "graph"] = Query("full", description="Ignored; accepted for old clients."),
+    _view: Literal["full", "graph"] = Query("full", alias="view", description="Ignored; accepted for old clients."),
     deps=Depends(apiReadDeps),
     _forbid=Depends(forbidExtraQueryParams("switch", "server", "path", "view")),
 ):
@@ -299,7 +299,6 @@ async def getarchify(
     - **sitename**: The site name whose topology is requested.
     - **switch** / **server** / **path**: As for topo/graph.
     """
-    del view
     graph = siteGraph(deps, sitename, switch, server, path)  # validates sitename before it is used in a header
     headers = {**GRAPH_HEADERS, "Deprecation": "true", "Sunset": ARCHIFY_SUNSET, "Link": f'</api/{sitename}/topo/graph>; rel="successor-version"'}
     return HTMLResponse(content=graphPage("", graph=graph), headers=headers)
