@@ -87,9 +87,10 @@ class TopologyGraphTest(unittest.TestCase):
         self.assertEqual(response.headers["cache-control"], "no-store")
         self.assertEqual(set(json.loads(response.body)), {"name", "subtitle", "status", "nodes", "edges"})
 
-    def test_legacy_archify_route_is_removed(self):
-        """The graph API supersedes the legacy HTML renderer and its endpoint."""
-        self.assertNotIn("/{sitename}/topo/archify", {route.path for route in Topo.router.routes})
+    def test_legacy_archify_route_is_kept_but_deprecated(self):
+        """The graph API supersedes the legacy HTML renderer; its endpoint stays, marked deprecated, until the sunset date."""
+        routes = {route.path: route for route in Topo.router.routes}
+        self.assertTrue(routes["/{sitename}/topo/archify"].deprecated)
 
     def test_intent_api_imports_graph_support(self):
         """Loading the intent API must not require the deleted renderer, and preview graph JSON must exist."""
