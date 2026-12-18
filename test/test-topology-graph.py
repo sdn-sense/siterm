@@ -124,6 +124,33 @@ class TopologyGraphTest(unittest.TestCase):
         self.assertEqual(graph["edges"][0]["vlans"], ["900"])
         self.assertEqual(response.headers["cache-control"], "no-store")
 
+    def test_deprecated_archify_route_returns_the_same_graph_with_sunset_headers(self):
+        """The old URL still answers 200 HTML with the graph embedded, and says when it goes away."""
+        topology = {"sw1": _switch([("p1", "host1", "eth0")]), "host1": {"DeviceInfo": {"type": "server"}, "topo": {}}}
+        deps = {"dbI": StubDB(), "config": {"MAIN": {"T0_TEST": {}}}}
+        with mock.patch.object(Topo, "loadTopology", return_value=topology), mock.patch.object(Topo, "checkSite"):
+            graph = Topo.siteGraph(deps, "T0_TEST", None, None, None)
+            response = asyncio.run(Topo.getarchify("T0_TEST", None, None, None, "graph", deps))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["deprecation"], "true")
+        self.assertEqual(response.headers["sunset"], Topo.ARCHIFY_SUNSET)
+        self.assertEqual(response.headers["link"], '</api/T0_TEST/topo/graph>; rel="successor-version"')
+        self.assertEqual(response.headers["cache-control"], "no-store")
+
+        class Body(HTMLParser):
+            """Read the embedded graph from the page body."""
+
+            data = ""
+
+            def handle_starttag(self, tag, attrs):
+                """Keep the body's data-graph attribute."""
+                if tag == "body":
+                    self.data = dict(attrs)["data-graph"] or ""
+
+        parser = Body()
+        parser.feed(response.body.decode())
+        self.assertEqual(json.loads(parser.data), graph)
+
     def test_graph_page_safely_passes_json_to_the_sandboxed_viewer(self):
         """URL and body attributes carry only the graph request, never user data as new markup."""
 
