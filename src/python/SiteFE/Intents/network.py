@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+# pylint: disable=too-many-instance-attributes,too-few-public-methods,too-many-locals
 """Path builder network view: site state, port facts, reservations, link graph and RFC 8345 export."""
 
 import ipaddress
@@ -7,9 +7,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from SiteRMLibs.ArchifyTopology import portKey
 from SiteRMLibs.BWService import BWService
 from SiteRMLibs.ipaddr import replaceSpecialSymbols
+from SiteRMLibs.TopologyGraph import portKey
 
 NO_END = 2147483647
 BW_CLASSES = ("guaranteedCapped", "softCapped", "bestEffort")
@@ -351,7 +351,7 @@ def usedBandwidth(state: SiteState, node: str, port: str, start: int, end: int) 
                 continue
             try:
                 total += BWService.convertToRate(svc)[0]
-            except Exception:  # noqa: BLE001, S112  pylint: disable=broad-exception-caught
+            except Exception:  # noqa: S112  pylint: disable=broad-exception-caught
                 continue  # malformed reservation data must not break the export
     return total
 

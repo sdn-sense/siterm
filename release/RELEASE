@@ -38,6 +38,10 @@ Changes since `1.6.7-pre2` (2026-11-30 → 2026-12-13), across `siterm` and rela
 
 ### 🚀 New Features
 
+**React Flow site topology viewer**
+- Replaced the Node.js/Archify diagram with a pre-built React Flow viewer and removed the legacy `/topo/archify` endpoint. Autogole monitoring uses the new `/topo/graph` API and the same viewer. Host interfaces use configured switch ports or aliases when LLDP does not identify a switch, and warning and down states remain visible on nodes and links.
+- Intent previews and saved intent diagrams (including paths that are not active yet) use the same React Flow viewer and graph JSON instead of the removed renderer, without breaking their existing URL links. Empty configured switch/LAN placeholders are removed unless they connect to real devices.
+
 **QoS Stop: pause Agent QoS for the whole site (Frontend, admin only)**
 - `SiteFE/REST/QoSStop.py` (new), `qosstop.html` (new): the web UI has a new **Admin → QoS Stop** page, backed by `/api/{sitename}/qosstop`. `GET` returns the stop in effect (any reader); `POST` records one and `DELETE` removes it (admin only).
 - `POST` takes a `reason` (required, up to 255 characters) and a `runtime` in seconds (default and maximum 86400, 24 hours). A new stop replaces the one in effect. Stops are kept in the new `qosstop` table with who requested them.
@@ -146,11 +150,11 @@ qos:
 - **Login:** `siterm-sense-login login|status|logout` (also `sense-login` in `siterm-fe-helper`) runs the Keycloak device flow with the public `sense-cli` client: approve the printed code in a browser, no password or client secret is stored. Access and refresh tokens are stored encrypted (Fernet, key derived from `MARIA_DB_PASSWORD`) in the new `senseotokens` table, and refreshed and rotated by the monitor. `status` never prints tokens; `logout` revokes the refresh token and deletes the row. API and issuer URLs must be `https`.
 - **Checks, every 10 minutes per orchestrator:**
   - *SiteRM driver:* UP, DEGRADED, DOWN, DISABLED or NOT REGISTERED, taken from the orchestrator's driver list (status, health, errors, last refresh, and how far its model of this site trails SiteRM's newest model).
-  - *Instances:* every instance UUID found in SiteRM's active deltas is looked up at the orchestrator. A missing, unknown or failed instance is reported. Stability, requestor, creation time, provisioned/drifted/locked/archived flags and the request are stored.
+  - *Instances:* every instance UUID found in SiteRM's active deltas is looked up at the orchestrator. A missing, unknown or failed instance is reported. Stability, requester, creation time, provisioned/drifted/locked/archived flags and the request are stored.
   - *Manifest:* an all-hops manifest (ports, VLANs, MACs, addresses) of each provisioned instance, refreshed every 6 hours or when the instance changes.
   - *isAlias and VLAN consistency (hourly):* every isAlias link of this site's ports in the orchestrator model must be answered by the peer, and both ports must have overlapping VLAN ranges.
 - **Reporting:** a finding becomes a SiteRM service warning after it was seen in 5 runs in a row, and clears when it goes away. New error codes `-124` to `-132` (`SENSEO_AUTH_FAILED`, `SENSEO_API_ERROR`, `SENSEO_INSTANCE_MISMATCH`, `SENSEO_ISALIAS_MISMATCH`, `SENSEO_ISALIAS_PORT_MISSING`, `SENSEO_VLAN_NO_OVERLAP`, `SENSEO_DRIVER_DOWN`, `SENSEO_DRIVER_DISABLED`, `SENSEO_DRIVER_DEGRADED`). Results are kept in the new `senseomonitor` table and cleaned by `DBCleaner`.
-- **`siterm-fe-helper print-senseo` / `print-senseo-full`:** print the stored logins (no tokens), the driver state as the orchestrator sees it, and each instance with state, stability, requestor and request. `print-senseo-full` adds the full manifest per instance.
+- **`siterm-fe-helper print-senseo` / `print-senseo-full`:** print the stored logins (no tokens), the driver state as the orchestrator sees it, and each instance with state, stability, requester and request. `print-senseo-full` adds the full manifest per instance.
 
 **`siterm-qos`: Layer 3 QoS inside one pod or network namespace (Agent package)**
 - `packaging/siterm-qos/` (new, installed with the Agent package): one Python file that logs in to the Frontend and shapes Layer 3 traffic in the network namespace it runs in, for example an XRootD pod on a Multus interface. It does not need a SiteRM Agent in the container. `siterm-qos --dry-run` prints the `tc` commands and changes nothing.
@@ -474,7 +478,7 @@ Changes since `1.6.2` (2026-08-10 → 2026-09-04), across `siterm` and related r
 - `packaging/general/siterm-log-archiver`: Fixed `tarfile.add()` producing a broken `arcname` due to a trailing slash, and stopped deleting the archive immediately after creating it.
 
 **Misc**
-- Log message typo fixes (`continous` → `continuous`, `Catched` → `Caught`, `get's` → `gets`).
+- Corrected spelling and grammar in several log messages.
 
 ### ⚠️ Breaking / Upgrade Notes
 
@@ -1388,7 +1392,7 @@ SiteRM Frontend 1.5.1 release:
   * Control ansible repo for development with `ANSIBLE_REPO` env variable;
   * Liveness and Readiness enable/disable flag. In case of any error, error will be shown via docker logs or kubectl describe pod;
   * WebUI Changes: Allow modify delta start/end; Allow force commit delta; Allow change any active request state;
-  * Database updgrades and automatic migrations from old version to new version;
+  * Database upgrades and automatic migrations from old version to new version;
   * Monitor memory usage if `SITERM_MEMORY_DEBUG` env variable is set to `true`; Memory usage decreased for most processes 50%;
   * Allow control httpd ports via env variables;
   * Delta check improvements: Host alive, port available and up, vlans, ips not used by other services;
@@ -1492,7 +1496,7 @@ SiteRM Helm charts updates (0.1.46):
   * Minimized helm charts for Frontend/Agent (without including previous versions of the charts).
   * Agent Helm chart requires ClusterRole/ClusterRoleBinding for the agent to work properly. Permissions needed: apiGroups: [""], resources: ["nodes"], verbs: ["get", "list"]. If using official Helm charts it will apply automatically.
 SiteRM Frontend updates:
-  * (Beta) Metadata Service to expose metadata information about the SiteRM services, e.g. Kuberenetes isAlias and Multus;
+  * (Beta) Metadata Service to expose metadata information about the SiteRM services, e.g. Kubernetes isAlias and Multus;
   * Allow adding SiteRM agent without Switch control via Kubernetes label isAlias: <name>. It can connect to any other NSI domain URN.
   * Support for ssh_common_args in ansible configuration. This allows to set the ssh options for all ansible connections.
   * Full rewrite of LookupService. In case there are multiple devices at Site, each device for retrieving configuration or applying will use a separate thread.
@@ -1628,7 +1632,7 @@ Support VirtualPorts (Fake Ports and is Alias)
 Improved SNMP Monitoring and Mac information parsing
 Support QoS allowOvercommit flag. Allow site’s
 to control overcommit or not for L3 QoS.
-Delta Timing and Overlap check imporvements;
+Delta Timing and Overlap check improvements;
 Report Network Status of any configuration (L2,L3,Server Vlan, IP, MTU, QoS). Reporting done inside the model and in Prometheus output.
 Report QoS Requests in a Prometheus output.
 Allow sites to control allvlans flag - either report all vlans from network/host devices or only controlled ones.
@@ -1682,7 +1686,7 @@ This release includes:
     Gentle stop for all containers (using trap) - so services are stopped nicely (not hard
   Switches:
     FreeRTR Ansible Module and support FreeRTR for visualization (no control support yet)
-    Sonic route-map clean up fix. It was not deleting routing maps during cancelation.
+    Sonic route-map clean up fix. It was not deleting routing maps during cancellation.
     Arista EOS templates updated
     SN3700 - Check for ASN in INT (no str == int comparisons)
   Frontend:
@@ -1738,7 +1742,7 @@ This release includes:
     Gentle stop for all containers (using trap) - so services are stopped nicely (not hard kill)
   Switches:
     FreeRTR Ansible Module and support FreeRTR for visualization (no control support yet)
-    Sonic route-map clean up fix. It was not deleting routing maps during cancelation.
+    Sonic route-map clean up fix. It was not deleting routing maps during cancellation.
     Arista EOS templates updated
   Frontend:
     Compute path between switches using lldp information;

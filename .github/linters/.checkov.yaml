@@ -1,0 +1,5 @@
+---
+# The workflow_dispatch inputs only choose which branch or tag to build, so the
+# build output cannot be affected by them. Upstream skips this check per file.
+skip-check:
+  - CKV_GHA_7

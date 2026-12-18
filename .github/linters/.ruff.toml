@@ -1,0 +1,15 @@
+# Ruff settings for super-linter, which otherwise falls back to its own 120-character
+# default. The repository uses 200 characters (see linter.sh, standarts/pylintrc) and
+# follows the conventions listed below.
+line-length = 200
+
+[lint]
+ignore = [
+    "BLE001",
+    "E203",
+    "EXE001",
+    "PIE804",
+    "RUF019",
+    "SIM113",
+    "SIM118",
+]

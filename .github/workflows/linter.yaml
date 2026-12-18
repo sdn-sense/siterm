@@ -1,7 +1,7 @@
 ---
 name: Linter
 
-on:  # yamllint disable-line rule:truthy
+on: # yamllint disable-line rule:truthy
   push: null
   pull_request: null
 
@@ -23,12 +23,14 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Super-linter
-        uses: super-linter/super-linter/slim@latest  # x-release-please-version
+        # x-release-please-version
+        uses: super-linter/super-linter/slim@2da136927bd4a73596db63044b504547c62cb854 # latest
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           VALIDATE_ALL_CODEBASE: false
@@ -40,5 +42,7 @@ jobs:
           VALIDATE_JSCPD: false
           VALIDATE_BIOME_FORMAT: false
           VALIDATE_BIOME_LINT: false
+          # Built viewer assets are generated from the linked TypeScript source.
+          FILTER_REGEX_EXCLUDE: src/html/topology/embed\.(js|css)$
           # To report GitHub Actions status checks
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

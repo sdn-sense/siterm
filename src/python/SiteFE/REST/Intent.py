@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-# pylint: disable=line-too-long, too-many-arguments, too-many-positional-arguments, too-many-locals, too-many-return-statements, broad-exception-caught
+# ruff: noqa: B008, N999
+# pylint: disable=line-too-long, too-many-arguments, too-many-positional-arguments, too-many-locals, too-many-return-statements, too-few-public-methods, broad-exception-caught
 """
 Path builder (intents) API Calls
 Title                   : siterm
@@ -16,14 +16,36 @@ import json
 import logging
 import uuid
 from typing import Any, Literal
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    Depends,
+    Header,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 from SiteFE.Intents.delta import buildDelta
-from SiteFE.Intents.models import NAME_RE, PORT_RE, IntentError, intentSchema, validationProblem
+from SiteFE.Intents.models import (
+    NAME_RE,
+    PORT_RE,
+    IntentError,
+    intentSchema,
+    validationProblem,
+)
 from SiteFE.Intents.models import Intent as IntentRequest
-from SiteFE.Intents.network import MAX_VLAN, NO_END, SiteState, networkExport, withoutConnection
+from SiteFE.Intents.network import (
+    MAX_VLAN,
+    NO_END,
+    SiteState,
+    networkExport,
+    withoutConnection,
+)
 from SiteFE.Intents.resolver import _rfc3339, pinnedIntent, resolveIntent
 from SiteFE.REST.Delta import (
     DeltaItem,
@@ -44,15 +66,7 @@ from SiteFE.REST.dependencies import (
     depGetModel,
     forbidExtraQueryParams,
 )
-from SiteFE.REST.Topo import ARCHIFY_HEADERS, loadActiveDeltas, loadTopology
-from SiteRMLibs.ArchifyTopology import (
-    ArchifyRenderError,
-    ArchifyUnavailable,
-    buildDiagram,
-    portKey,
-    renderDiagramHTML,
-    summarizeServiceStates,
-)
+from SiteFE.REST.Topo import GRAPH_HEADERS, graphPage, loadActiveDeltas, loadTopology
 from SiteRMLibs.CustomExceptions import ModelNotFound, WrongInputError
 from SiteRMLibs.DefaultParams import IDEMPOTENCY_STALE_TIMEOUT
 from SiteRMLibs.MainUtilities import (
@@ -62,6 +76,7 @@ from SiteRMLibs.MainUtilities import (
     getstartupconfig,
     getUTCnow,
 )
+from SiteRMLibs.TopologyGraph import buildGraph, portKey, summarizeServiceStates
 from sqlalchemy.exc import IntegrityError
 
 router = APIRouter()
@@ -522,48 +537,39 @@ async def listIntents(
 
 
 # =========================================================
-# Archify diagrams
+# Path graph views (kept for localpaths.js and pathbuilder.js)
 # =========================================================
-async def _renderPath(deps, sitename: str, pathId: str, ports: list[tuple[str, str]], vlan: int, view: str) -> Response:
-    """Render the Archify diagram of one booked or previewed path."""
+def _pathGraph(deps, sitename: str, pathId: str, ports: list[tuple[str, str]], vlan: int):
+    """Build the React Flow graph for a booked or previewed path."""
     hops = {}
     for node, port in ports:
         hops.setdefault(node, {})[portKey(port)] = {"port": port, "vlan": vlan, "state": ""}
     pathFilter = {"id": pathId, "state": "", "aliases": [], "hops": hops}
     try:
         health = summarizeServiceStates(deps["dbI"].get("servicestates"), getUTCnow())
-        diagram = buildDiagram(loadTopology(deps, sitename), sitename, {"path": pathFilter}, health, cards=view == "full")
-    except HTTPException:
-        return _problem(IntentError(503, "topology-unavailable", "Topology unavailable", "The site topology is not available. Retry later."))
-    if not diagram["ir"]["components"]:
-        return _problem(IntentError(404, "no-devices", "No devices", "No topology devices match the path."))
-    try:
-        html = await asyncio.to_thread(renderDiagramHTML, diagram)
-    except ArchifyUnavailable as ex:
-        log.error("Archify renderer unavailable: %s", ex)
-        return _problem(IntentError(503, "archify-unavailable", "Archify unavailable", "The Archify renderer is not available."))
-    except ArchifyRenderError as ex:
-        log.error("Archify failed to render %s: %s", pathId, ex)
-        return _problem(IntentError(500, "archify-failed", "Archify failed", "Archify failed to render the diagram."))
-    return HTMLResponse(content=html, headers=ARCHIFY_HEADERS)
+        graph = buildGraph(loadTopology(deps, sitename), sitename, {"path": pathFilter}, health)
+    except HTTPException as ex:
+        raise IntentError(503, "topology-unavailable", "Topology unavailable", "The site topology is not available. Retry later.") from ex
+    if not graph["nodes"]:
+        raise IntentError(404, "no-devices", "No devices", "No topology devices match the path.")
+    return graph
 
 
 @router.post(
-    "/{sitename}/topo/archify/preview",
-    summary="Preview a path as an Archify diagram",
-    description="Renders the given path ports and VLAN as an Archify HTML diagram, without booking anything.",
+    "/{sitename}/topo/graph/preview",
+    summary="Preview a path as a graph",
+    description="Returns the React Flow graph for the supplied path ports and VLAN, without booking anything.",
     tags=["Intents"],
-    response_class=HTMLResponse,
     openapi_extra=_bodyDoc("application/json", 'Body {"path": [{"node", "port"}], "vlan_tag": 1-4094, "view": "full"|"graph"}.'),
-    responses={200: {"description": "Archify HTML diagram", "content": {"text/html": {}}}, **DEFAULT_RESPONSES},
+    responses={200: {"description": "Topology graph", "content": {"application/json": {}}}, **DEFAULT_RESPONSES},
 )
-async def previewArchify(
+async def previewGraphData(
     request: Request,
     sitename: str = Path(..., description="The site name.", examples=[startupConfig.get("SITENAME", "default")]),
     deps=Depends(apiReadDeps),
     _forbid=Depends(forbidExtraQueryParams()),
 ):
-    """Render an Archify diagram of a candidate path."""
+    """Return graph JSON for the preview iframe in pathbuilder.js."""
     checkSite(deps, sitename)
     try:
         req = PreviewRequest.model_validate(await _readJson(request, "application/json"))
@@ -571,33 +577,98 @@ async def previewArchify(
         return _problem(ex)
     except ValidationError as ex:
         return JSONResponse(status_code=422, content=validationProblem(ex), media_type=PROBLEM_TYPE)
-    return await _renderPath(deps, sitename, "preview", [(hop.node, hop.port) for hop in req.path], req.vlan_tag, req.view)
+    try:
+        graph = await asyncio.to_thread(_pathGraph, deps, sitename, "preview", [(hop.node, hop.port) for hop in req.path], req.vlan_tag)
+    except IntentError as ex:
+        return _problem(ex)
+    return _json(request, graph, headers=GRAPH_HEADERS)
+
+
+@router.post(
+    "/{sitename}/topo/archify/preview",
+    summary="Preview a path as a topology graph",
+    description="Retains the pathbuilder URL; its iframe uses the React Flow graph JSON endpoint.",
+    tags=["Intents"],
+    response_class=HTMLResponse,
+    responses={200: {"description": "React Flow topology graph", "content": {"text/html": {}}}, **DEFAULT_RESPONSES},
+)
+async def previewGraphPage(
+    request: Request,
+    sitename: str = Path(..., description="The site name.", examples=[startupConfig.get("SITENAME", "default")]),
+    deps=Depends(apiReadDeps),
+    _forbid=Depends(forbidExtraQueryParams()),
+):
+    """Return the graph page for pathbuilder.js without a separate renderer on the server."""
+    checkSite(deps, sitename)
+    try:
+        req = PreviewRequest.model_validate(await _readJson(request, "application/json"))
+    except IntentError as ex:
+        return _problem(ex)
+    except ValidationError as ex:
+        return JSONResponse(status_code=422, content=validationProblem(ex), media_type=PROBLEM_TYPE)
+    url = f"/api/{quote(sitename, safe='')}/topo/graph/preview"
+    body = {"path": [{"node": hop.node, "port": hop.port} for hop in req.path], "vlan_tag": req.vlan_tag}
+    return HTMLResponse(content=graphPage(url, "POST", body), headers=GRAPH_HEADERS)
+
+
+def _storedPath(deps, sitename: str, intent_id: str):
+    """Return the saved resolved path, including for intents that are not active yet."""
+    row = _getRow(deps["dbI"], sitename, intent_id)
+    if row is None:
+        raise _notFound()
+    conns = json.loads(row["resolved"]).get("connections") or []
+    if not conns:
+        raise IntentError(404, "path-unavailable", "Path unavailable", "The intent has no resolved path.")
+    return row["uid"], [(hop["node"], hop["port"]) for hop in conns[0]["path"]], conns[0]["vlan_tag"]
+
+
+@router.get(
+    "/{sitename}/intents/{intent_id}/graph",
+    summary="Get the React Flow graph of an intent",
+    description="Returns graph JSON using the intent's saved resolved path, even when it is not an active delta.",
+    tags=["Intents"],
+    responses={200: {"description": "Topology graph", "content": {"application/json": {}}}, **DEFAULT_RESPONSES},
+)
+async def getIntentGraphData(
+    request: Request,
+    sitename: str = Path(..., description="The site name.", examples=[startupConfig.get("SITENAME", "default")]),
+    intent_id: str = Path(..., max_length=255, description="The intent id."),
+    deps=Depends(apiReadDeps),
+    _forbid=Depends(forbidExtraQueryParams()),
+):
+    """Return graph JSON for the saved intent displayed by localpaths.js."""
+    checkSite(deps, sitename)
+    try:
+        intentId, ports, vlan = await asyncio.to_thread(_storedPath, deps, sitename, intent_id)
+        graph = await asyncio.to_thread(_pathGraph, deps, sitename, intentId, ports, vlan)
+    except IntentError as ex:
+        return _problem(ex)
+    return _json(request, graph, headers=GRAPH_HEADERS)
 
 
 @router.get(
     "/{sitename}/intents/{intent_id}/archify",
-    summary="Get the Archify diagram of an intent",
-    description="Renders the stored resolved path of the intent as an Archify HTML diagram.",
+    summary="Get the topology graph page of an intent",
+    description="Opens the intent's resolved path in the React Flow viewer. The legacy URL is retained for compatibility.",
     tags=["Intents"],
     response_class=HTMLResponse,
-    responses={200: {"description": "Archify HTML diagram", "content": {"text/html": {}}}, **DEFAULT_RESPONSES},
+    responses={200: {"description": "React Flow topology graph", "content": {"text/html": {}}}, **DEFAULT_RESPONSES},
 )
-async def getIntentArchify(
+async def getIntentGraphPage(
     sitename: str = Path(..., description="The site name.", examples=[startupConfig.get("SITENAME", "default")]),
     intent_id: str = Path(..., max_length=255, description="The intent id."),
-    view: Literal["full", "graph"] = Query("full", description="full: diagram with cards; graph: the diagram only."),
+    _view: Literal["full", "graph"] = Query("full", alias="view", description="Viewer mode retained for API compatibility."),
     deps=Depends(apiReadDeps),
     _forbid=Depends(forbidExtraQueryParams("view")),
 ):
-    """Render the diagram of a stored intent path."""
+    """Open a stored intent path in the React Flow viewer."""
     checkSite(deps, sitename)
-    row = _getRow(deps["dbI"], sitename, intent_id)
-    if row is None:
-        return _problem(_notFound())
-    conns = json.loads(row["resolved"]).get("connections") or []
-    if not conns:
-        return _problem(IntentError(404, "path-unavailable", "Path unavailable", "The intent has no resolved path."))
-    return await _renderPath(deps, sitename, row["uid"], [(hop["node"], hop["port"]) for hop in conns[0]["path"]], conns[0]["vlan_tag"], view)
+    try:
+        await asyncio.to_thread(_storedPath, deps, sitename, intent_id)
+    except IntentError as ex:
+        return _problem(ex)
+    url = f"/api/{quote(sitename, safe='')}/intents/{quote(intent_id, safe='')}/graph"
+    return HTMLResponse(content=graphPage(url), headers=GRAPH_HEADERS)
 
 
 # =========================================================

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+# pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
 """Path builder resolver: path search, VLAN, IP and bandwidth admission, dry-run document."""
 
 import ipaddress
@@ -30,8 +30,8 @@ from SiteFE.Intents.network import (
     vlanHolder,
     vlanSet,
 )
-from SiteRMLibs.ArchifyTopology import portKey
 from SiteRMLibs.DefaultParams import SERVICE_NOACCEPT_TIMEOUT
+from SiteRMLibs.TopologyGraph import portKey
 
 MAX_NODES = 12
 MAX_PATHS = 200
@@ -422,7 +422,7 @@ def resolveIntent(state: SiteState, intent: dict) -> dict:
         limits = [_policyLimit(facts, cand, charge) for cand in fitting]
         if all(limits):
             raise _policyError(limits[0])
-        fitting = [cand for cand, limit in zip(fitting, limits) if not limit]
+        fitting = [cand for cand, limit in zip(fitting, limits, strict=False) if not limit]
     chosen = next((cand for cand in fitting if cand["free"]), None)
     if chosen is None:
         raise _vlanError(facts, next((cand for cand in fitting if facts.allowed(cand["ports"], requested)), fitting[0]), conn["terminals"], requested)
