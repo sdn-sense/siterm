@@ -13,6 +13,7 @@ Date                    : 2025/07/14
 import os
 import traceback
 from typing import Any, Dict
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import (
@@ -153,6 +154,13 @@ async def prometheuspassthrough(
         nodeexporter = f"http://{nodeexporter}"
     if not nodeexporter.endswith("/metrics"):
         nodeexporter = f"{nodeexporter}/metrics"
+    # node_exporter comes from the Agent report; only proxy to the host this row describes.
+    url = urlsplit(nodeexporter)
+    if url.scheme not in ("http", "https") or url.username or url.password or (url.hostname or "").lower() not in {hostdata["hostname"].lower(), hostdata["ip"].lower()}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Host {hostname} node_exporter must be an http(s) URL on the host itself",
+        )
     # Call node_exporter and return output
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:

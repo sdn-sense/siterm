@@ -30,8 +30,7 @@ NEW_VERSION=$1
 
 # Check if this version is not already released on github.
 # If it is - fail
-git_tag_conflict=`git tag | grep $NEW_VERSION`
-if [[ $git_tag_conflict -ne 0 ]];
+if git rev-parse -q --verify "refs/tags/$NEW_VERSION" >/dev/null;
   then
     echo "This $NEW_VERSION already exists in git repo. Please make sure you create unique version";
     exit 1;

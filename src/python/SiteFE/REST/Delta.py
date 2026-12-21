@@ -325,7 +325,8 @@ class DeltaItem(BaseModel):
 
     # pylint: disable=too-few-public-methods
     modelId: Optional[constr(strip_whitespace=True, min_length=1, max_length=255)] = None
-    id: constr(strip_whitespace=True, min_length=1, max_length=255)
+    # The id names the PolicyService request file, so it must not contain a path separator.
+    id: constr(strip_whitespace=True, min_length=1, max_length=255, pattern=r"^[A-Za-z0-9._:-]+$")
     # Optional fields
     reduction: Optional[constr(strip_whitespace=True, min_length=1)] = None
     addition: Optional[constr(strip_whitespace=True, min_length=1)] = None
