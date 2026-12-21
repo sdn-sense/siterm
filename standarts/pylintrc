@@ -89,6 +89,7 @@ disable=raw-checker-failed,
         use-symbolic-message-instead,
         broad-exception-raised,
         broad-exception-caught,
+        import-error,
         C0103, R0801
 
 # Enable the message, report, category or checker with the given id(s). You can
