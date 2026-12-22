@@ -21,6 +21,7 @@ Date                    : 2018/11/26
 
 import json
 
+from SiteFE.SlackReporter.slackreporter import notifyStateChange
 from SiteRMLibs.DefaultParams import DELTA_COMMIT_TIMEOUT, DELTA_REMOVE_TIMEOUT
 from SiteRMLibs.MainUtilities import getLoggingObject, getUTCnow
 
@@ -42,6 +43,7 @@ class StateMachine:
             "states",
             [{"deltaid": kwargs["uid"], "state": newState, "insertdate": tNow}],
         )
+        notifyStateChange(dbObj, newState, kwargs, self.logger)
 
     @staticmethod
     def modelstatechanger(dbObj, newState, errmsg=None, **kwargs):

@@ -426,6 +426,22 @@ class SenseOMonitor(Base):
     updatedate = Column(Integer, nullable=False)
 
 
+class SlackReport(Base):
+    """SlackReport table. One Slack webhook report: a committed delta (kind delta) or a site summary (kind summary)."""
+
+    __tablename__ = "slackreports"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    kind = Column(String(32), nullable=False)
+    reportkey = Column(String(255), nullable=False)
+    # pending (delta still provisioning), ready (payload built, not sent), sent, senderror, skipped (summary filtered out)
+    status = Column(String(32), nullable=False)
+    tries = Column(Integer, nullable=False, default=0)
+    content = Column(JSON, nullable=False)
+    insertdate = Column(Integer, nullable=False)
+    updatedate = Column(Integer, nullable=False)
+
+
 REGISTRY = {
     "models": Model,
     "deltas": Delta,
@@ -455,5 +471,6 @@ REGISTRY = {
     "refresh_tokens": RefreshToken,
     "senseotokens": SenseOToken,
     "senseomonitor": SenseOMonitor,
+    "slackreports": SlackReport,
     "intents": Intent,
 }
