@@ -50,3 +50,9 @@ BGP_MONITORING_DOWN_TIMEOUT = 4200
 QOS_STOP_DEFAULT = 86400
 # Longest a site wide QoS stop can be requested for (24 hours)
 QOS_STOP_MAX = 86400
+# Slack report of a committed delta: sent as TIMEOUT if no final state 30 minutes after commit
+SLACK_REPORT_TIMEOUT = 1800
+# Slack report of a committed delta: wait up to 5 minutes after the SiteRM outcome for SENSE-O to reach a final state
+SLACK_SENSEO_WAIT = 300
+# Slack site summary: a service or host with no state update for 15 minutes is reported as not reporting
+SUMMARY_STALE_TIMEOUT = 900

@@ -37,6 +37,7 @@ for sectionName in [
     "PolicyService",
     "Validator",
     "SenseOMonitor",
+    "SlackReporter",
 ]:
     SCRIPTS.append(f"packaging/siterm-site-fe/scripts/{sectionName}-update")
 

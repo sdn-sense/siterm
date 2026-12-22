@@ -5,6 +5,7 @@ import sys
 
 import httpx
 from SiteFE.PolicyService.stateMachine import StateMachine
+from SiteFE.SlackReporter.slackreporter import sendWebhook, webhookURL
 from SiteRMLibs.CustomExceptions import IssuesWithAuth
 from SiteRMLibs.GitConfig import getGitConfig
 from SiteRMLibs.MainUtilities import (
@@ -40,6 +41,7 @@ class Helper:
                 "sense-login": {"desc": "Log in to SENSE-O for SenseOMonitor (approve the printed code in a browser).", "call": self.senselogin},
                 "print-senseo": {"desc": "Print stored SENSE-O logins, the SiteRM driver status as the orchestrator sees it, and each instance (state, stability, requestor, request).", "call": self.printsenseo},
                 "print-senseo-full": {"desc": "Same as print-senseo, plus the full manifest (ports, VLANs, MACs, addresses) of each instance as pprinted JSON.", "call": self.printsenseofull},
+                "test-slack": {"desc": "Send a test message to the Slack webhooks of SlackReporter (SLACK_WEBHOOK_URL, SLACK_SUMMARY_WEBHOOK_URL).", "call": self.testslack},
                 "exit": {"desc": "Exit helper script.", "call": self.exithelper}
             }
         self.config = getGitConfig()
@@ -208,6 +210,21 @@ class Helper:
     def printsenseofull(self):
         """Print the SenseOMonitor results including every port of each instance"""
         self.printsenseo(full=True)
+
+    def testslack(self):
+        """Send a test message to each configured Slack webhook"""
+        sent = set()
+        with httpx.Client(timeout=HTTP_TIMEOUT) as http:
+            for kind in ("delta", "summary"):
+                url = webhookURL(kind)
+                if not url:
+                    print(f"{kind} reports: no https webhook URL configured.")
+                elif url in sent:
+                    print(f"{kind} reports: same webhook as delta reports.")
+                else:
+                    error = sendWebhook(http, url, {"text": f"SiteRM {self.sitename}: SlackReporter test message for {kind} reports."})
+                    print(f"{kind} reports: {'test message sent' if not error else 'send failed: ' + error}")
+                    sent.add(url)
 
     def printhelp(self):
         """Print Help and all available commands, descriptions"""

@@ -81,6 +81,7 @@ class DBCleaner:
             "deltaidempotency",
             "debugworkers",
             "senseomonitor",
+            "slackreports",
         ]:
             self.logger.info(f"Cleaning {table}")
             try:
