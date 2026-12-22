@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link href="assets/css/bootstrap.css" rel="stylesheet" />
+    <link href="assets/css/custom.css" rel="stylesheet" />
+    <title>Site-RM: Host QoS</title>
+</head>
+
+<body>
+    <div id="header-slot"></div>
+    <div class="container-fluid">
+        <div class="row">
+            <nav id="sidebarMenu" class="col-md-3 col-lg-2 d-md-block bg-light sidebar collapse">
+                <div class="position-sticky pt-3">
+                    <div id="sidebar-slot"></div>
+                </div>
+            </nav>
+            <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+                <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
+                    <h1 class="h2">Host QoS (FireQOS)</h1>
+                </div>
+                <div class="row" id="maindiv">
+                    <div class="col-md-12" id="alertsmain"></div>
+                    <div class="col-md-12 d-none" id="qosmsg" role="alert"></div>
+                    <div class="row col-md-12 border border-primary mb-3 py-3">
+                        <div class="row col-md-12">
+                            <h3 class="h3">Status</h3>
+                        </div>
+                        <div class="col-md-12 table-responsive">
+                            <table class="table table-sm table-bordered" id="qostable">
+                                <thead>
+                                    <tr>
+                                        <th>Host</th>
+                                        <th>QoS</th>
+                                        <th>Version</th>
+                                        <th>State</th>
+                                        <th>Applied time</th>
+                                        <th>Committed (mbit)</th>
+                                        <th>Error</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="qosbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="row col-md-12 border border-primary mb-3 py-3">
+                        <div class="row col-md-12">
+                            <h3 class="h3">Policy</h3>
+                        </div>
+                        <div class="col-md-12">
+                            Description: FireQOS policy applied by the Agent on the selected host(s). Admin only.
+                            Only a subset of FireQOS is accepted (interface, class, match). Bandwidth committed here is
+                            removed from what SiteRM offers once the Agent reports it as applied.
+                        </div>
+                        <div class="col-md-12 mt-2">
+                            <form onsubmit="applyPolicy(); return false" id="f0" name="f0">
+                                <div class="form-group">
+                                    <label for="f0_hostname">Host</label>
+                                    <select class="form-control" id="f0_hostname" name="hostname" onchange="hostChanged()">
+                                        <option value="*">All hosts</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="f0_config">FireQOS configuration</label>
+                                    <textarea class="form-control" id="f0_config" name="config" rows="14" maxlength="65536" spellcheck="false" style="font-family: monospace;"></textarea>
+                                </div>
+                                <input type="submit" class="btn btn-primary" id="applybtn" value="Apply" />
+                                <button class="btn btn-success" id="enablebtn" onclick="setState(true); return false">Enable</button>
+                                <button class="btn btn-danger" id="disablebtn" onclick="setState(false); return false">Disable</button>
+                                <button class="btn btn-secondary" id="reloadbtn" onclick="loadQoS(true); return false">Reload</button>
+                            </form>
+                        </div>
+                    </div>
+                    <div class="row col-md-12 border border-primary py-3">
+                        <div class="row col-md-12">
+                            <h3 class="h3">Applied on host</h3>
+                        </div>
+                        <div class="col-md-12" id="appliedpanel">Select a host.</div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    </div>
+    <span class="border" style="width: 100%"></span>
+    <script src="assets/js/jquery.min.js"></script>
+    <script src="assets/js/bootstrap.bundle.js"></script>
+    <script src="assets/js/bootstrap.js"></script>
+    <script src="assets/js/main.js"></script>
+    <script src="assets/js/bootstrap-html.js"></script>
+    <script src="assets/js/page/qos.js"></script>
+</body>
+
+</html>

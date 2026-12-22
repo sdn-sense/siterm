@@ -352,6 +352,36 @@ class QoSStop(Base):
     endtime = Column(Integer, nullable=False)
 
 
+class QoSPolicy(Base):
+    """QoSPolicy table: admin FireQOS policy per host, append-only so the history is kept."""
+
+    __tablename__ = "qos_policies"
+    __table_args__ = (UniqueConstraint("hostname", "version"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    hostname = Column(String(255), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    enabled = Column(Boolean, nullable=False)
+    config = Column(LONGTEXT, nullable=False)
+    author = Column(String(255), nullable=False)
+    insertdate = Column(Integer, nullable=False)
+
+
+class QoSStatus(Base):
+    """QoSStatus table: what the Agent last reported for a host, one row per host."""
+
+    __tablename__ = "qos_status"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    hostname = Column(String(255), nullable=False, unique=True)
+    version = Column(Integer, nullable=False)
+    # pending | applied | failed | disabled
+    state = Column(String(32), nullable=False)
+    error = Column(LONGTEXT, nullable=True)
+    applied = Column(JSON, nullable=True)
+    updatedate = Column(Integer, nullable=False)
+
+
 class DBVersion(Base):
     """DBVersion table."""
 
@@ -450,6 +480,8 @@ REGISTRY = {
     "deltasusertracking": DeltaUserTracking,
     "deltaidempotency": DeltaIdempotency,
     "qosstop": QoSStop,
+    "qospolicies": QoSPolicy,
+    "qosstatus": QoSStatus,
     "dbversion": DBVersion,
     "users": User,
     "refresh_tokens": RefreshToken,

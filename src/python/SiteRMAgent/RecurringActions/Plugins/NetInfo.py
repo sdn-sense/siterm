@@ -9,6 +9,7 @@ Date: 2022/01/29
 
 import copy
 import ipaddress
+import json
 import os
 import pprint
 import traceback
@@ -150,9 +151,22 @@ class NetInfo(BWService):
             pass
         return None
 
+    def _getAdminCommitted(self):
+        """mbit committed per device by the applied admin QoS policy (adminqos.json). Missing or broken file means 0."""
+        if not self.config.getboolean("qos", "admin_control"):
+            return {}
+        workDir = self.config.get("general", "privatedir") + "/SiteRM/RulerAgent/"
+        try:
+            with open(f"{workDir}/adminqos.json", "r", encoding="utf-8") as fd:
+                return {dev: max(int(val), 0) for dev, val in json.load(fd)["committed"].items()}
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as ex:
+            self.logger.debug(f"No usable adminqos.json, admin QoS commit is 0: {ex}")
+            return {}
+
     def _getconfig(self):
         """Get all info from configuration file"""
         netInfo = {}
+        adminCommitted = self._getAdminCommitted()
         for intf in self.config.get("agent", "interfaces"):
             nicInfo = netInfo.setdefault(intf, {})
             tmpswitch, tmpport = None, None
@@ -190,6 +204,7 @@ class NetInfo(BWService):
             nicInfo["bwParams"]["minimumCapacity"] = int(self.config.get(intf, "bwParams").get("minimumCapacity", 100))
             nicInfo["bwParams"]["portSpeed"] = int(getInterfaceSpeed(intf))
             nicInfo["bwParams"]["maximumCapacity"] = int(self.config.get(intf, "bwParams").get("maximumCapacity", nicInfo["bwParams"]["portSpeed"])) - nicInfo["bwParams"]["reservedCapacity"]
+            nicInfo["bwParams"]["maximumCapacity"] = max(nicInfo["bwParams"]["maximumCapacity"] - adminCommitted.get(intf, 0), 0)
             nicInfo["bwParams"]["granularity"] = int(self.config.get(intf, "bwParams").get("granularity", 100))
             reservedCap = self.bwCalculatereservableServer(
                 self.config.config["MAIN"],

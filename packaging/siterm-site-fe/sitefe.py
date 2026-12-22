@@ -20,6 +20,7 @@ from SiteFE.REST.Host import router as host_router
 from SiteFE.REST.Intent import router as intent_router
 from SiteFE.REST.Model import router as model_router
 from SiteFE.REST.Monitoring import router as monitoring_router
+from SiteFE.REST.QoS import router as qos_router
 from SiteFE.REST.QoSStop import router as qosstop_router
 from SiteFE.REST.Service import router as service_router
 from SiteFE.REST.Topo import router as topo_router
@@ -53,6 +54,7 @@ app.include_router(intent_router, prefix="/api")
 app.include_router(monitoring_router, prefix="/api")
 app.include_router(service_router, prefix="/api")
 app.include_router(qosstop_router, prefix="/api")
+app.include_router(qos_router, prefix="/api")
 
 app.mount("/", StaticFiles(directory=os.getenv("SITERM_STATIC_DIR", "/var/www/html"), html=True), name="ui")
 
