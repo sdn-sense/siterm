@@ -13,7 +13,7 @@ import json
 import os
 import pprint
 import time
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 import httpx
 import jwt
@@ -30,8 +30,15 @@ HTTP_TIMEOUT = 30
 KDF_ITERATIONS = 600000
 
 
-def issuerFor(apiurl):
-    """Return the usual SENSE-O Keycloak issuer for an API URL: same host, port 8543, realm StackV."""
+def issuerFor(http, apiurl):
+    """Return the Keycloak issuer SENSE-O advertises at {apiurl}/system/info, else https://<api host>:8543/realms/StackV."""
+    try:
+        resp = http.get(f"{apiurl.rstrip('/')}/system/info")
+        info = resp.json() if resp.status_code == 200 else {}
+    except (httpx.HTTPError, ValueError):
+        info = {}
+    if isinstance(info, dict) and info.get("keycloakURL"):
+        return f"{str(info['keycloakURL']).rstrip('/')}/realms/{quote(str(info.get('keycloakRealm') or 'StackV'), safe='')}"
     return f"https://{urlparse(apiurl).hostname}:8543/realms/StackV"
 
 
