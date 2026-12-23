@@ -194,8 +194,9 @@ class Helper:
         """Log in to SENSE-O and store the tokens for SenseOMonitor"""
         try:
             apiurl = self._getInput(f"SENSE-O API URL (empty for {DEFAULT_API_URL}): ") or DEFAULT_API_URL
-            issuer = self._getInput(f"Keycloak realm URL (empty for {issuerFor(apiurl)}): ") or issuerFor(apiurl)
             with httpx.Client(timeout=HTTP_TIMEOUT) as http:
+                found = issuerFor(http, apiurl)
+                issuer = self._getInput(f"Keycloak realm URL (empty for {found}): ") or found
                 orchestrator = login(self.dbI, http, apiurl, issuer, DEFAULT_CLIENT_ID)
             print(f"Logged in to {orchestrator}. SenseOMonitor uses this login from its next run.")
         except (IssuesWithAuth, ValueError, httpx.HTTPError) as ex:

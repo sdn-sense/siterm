@@ -2,7 +2,7 @@
 # Repositories and tags to keep, shared by cleaner.sh (Docker Hub) and cleaner-quay.sh (quay.io).
 
 # Date image to keep for latest (prod release)
-ldates=("1.6.5" "1.6.5-20261102")
+ldates=("1.6.7" "1.6.7-20261221")
 
 repos=(
   "sdnsense/siterm-fe"

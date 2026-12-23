@@ -22,7 +22,9 @@ from SiteRMLibs.SenseOClient import (
 def cmdLogin(dbI, args):
     """Run the device login and store the tokens."""
     with httpx.Client(timeout=HTTP_TIMEOUT) as http:
-        orchestrator = login(dbI, http, args.api_url, args.issuer or issuerFor(args.api_url), args.client_id)
+        issuer = args.issuer or issuerFor(http, args.api_url)
+        print(f"Using Keycloak issuer {issuer}")
+        orchestrator = login(dbI, http, args.api_url, issuer, args.client_id)
     print(f"Logged in to {orchestrator}. SenseOMonitor uses this login from its next run.")
     return 0
 
@@ -55,7 +57,7 @@ def main():
     sub = parser.add_subparsers(dest="cmd", required=True)
     pLogin = sub.add_parser("login", help="log in with the Keycloak device flow; approve the printed code in a browser")
     pLogin.add_argument("--api-url", default=DEFAULT_API_URL, help="SENSE-O REST API URL (default: %(default)s)")
-    pLogin.add_argument("--issuer", help="Keycloak realm URL (default: https://<api host>:8543/realms/StackV)")
+    pLogin.add_argument("--issuer", help="Keycloak realm URL (default: the one <api-url>/system/info advertises, else https://<api host>:8543/realms/StackV)")
     pLogin.add_argument("--client-id", default=DEFAULT_CLIENT_ID, help="Keycloak client ID (default: %(default)s)")
     sub.add_parser("status", help="show the stored logins, without tokens")
     pLogout = sub.add_parser("logout", help="revoke and delete a stored login")
