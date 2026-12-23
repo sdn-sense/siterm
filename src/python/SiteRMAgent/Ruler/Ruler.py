@@ -161,6 +161,13 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
         if self.activeDeltas != self.activeFromFE:
             self.siteDB.dumpFileContentAsJson(activeDeltasFile, self.activeFromFE)
 
+        if self.config.getboolean("qos", "admin_control"):
+            try:
+                self.adminQoS()
+            except Exception as ex:  # pylint: disable=broad-exception-caught
+                # The optional admin feature must never block SENSE layer 2/3 provisioning
+                self.logger.error(f"Admin QoS failed unexpectedly, continuing with SENSE rules: {ex}")
+
         if not self.config.getboolean("agent", "norules"):
             self.logger.info("Agent is configured to apply rules")
             for actKey, actCall in {
