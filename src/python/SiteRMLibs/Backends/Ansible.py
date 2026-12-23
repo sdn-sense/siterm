@@ -237,6 +237,16 @@ class Switch:
         except ValueError as ex:
             raise ConfigException(f"Got Value Error. Ansible configuration exception {ex}") from ex
         out = {}
+        if not ansOut or not ansOut.stats:
+            # ansible-runner leaves stats unset when the playbook fails before any host runs (e.g. an unknown module)
+            msg = f"getfacts.yaml produced no Ansible stats (status {getattr(ansOut, 'status', None)}, rc {getattr(ansOut, 'rc', None)}). See the Ansible output in this log."
+            self.logger.error(msg)
+            targets = [hosts] if isinstance(hosts, str) else list(hosts or [])
+            if not targets:
+                raise Exception(msg)
+            for host in targets:
+                self.ansibleErrs.setdefault(host, {}).setdefault("failures", []).append({"msg": msg})
+            return out, self.ansibleErrs
         for host, _ in ansOut.stats["ok"].items():
             out.setdefault(host, {})
             for host_events in ansOut.host_events(host):
