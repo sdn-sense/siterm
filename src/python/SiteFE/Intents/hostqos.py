@@ -20,6 +20,7 @@ from SiteFE.Intents.network import (
     ipEntries,
     nodeType,
     placePrefix,
+    prefixDevice,
     qosEnforced,
     qosHosts,
     usedBandwidth,
@@ -37,8 +38,26 @@ def hostShares(state: SiteState, hostname: str) -> list[dict]:
         params = _dict(_dict(_dict(_dict(state.active["hostqos"][cls["uri"]]).get(cls["scope"])).get(ITEM)).get("_params"))
         reported = _dict(_dict(params.get("hoststates")).get(hostname))
         for (host, intf), share in sorted(classShares(state, cls, None if cls["scope"] == SITE_SCOPE else cls["scope"]).items()):
-            if host == hostname:
-                out.append({"uri": cls["uri"], "name": cls["name"], "intf": intf, **share, "state": reported.get(intf, "")})
+            if host != hostname:
+                continue
+            byDevice = {}
+            for prefix in share["prefixes"]:
+                byDevice.setdefault(prefixDevice(state, host, intf, prefix), []).append(prefix)
+            # One class leaving through several devices of one NIC: each device gets an even part of the NIC share.
+            parts = len(byDevice)
+            for device, prefixes in sorted(byDevice.items()):
+                out.append(
+                    {
+                        "uri": cls["uri"],
+                        "name": cls["name"],
+                        "intf": intf,
+                        "device": device,
+                        "commit": share["commit"] // parts,
+                        "max": share["max"] // parts,
+                        "prefixes": prefixes,
+                        "state": reported.get(intf, ""),
+                    }
+                )
     return out
 
 

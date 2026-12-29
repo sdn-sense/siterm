@@ -393,8 +393,9 @@ def qosHosts(state: SiteState, scopeHost: str | None = None) -> list[str]:
     return sorted(out)
 
 
-def _carried(state: SiteState, host: str) -> list[tuple[str, Any]]:  # pylint: disable=too-many-locals
-    """Return (interface, network) pairs a host carries: its NIC addresses (as /32 or /128) and qos.interfaces ranges by master interface (cached)."""
+def _carried(state: SiteState, host: str) -> list[tuple[str, Any, str]]:  # pylint: disable=too-many-locals
+    """Return (interface, network, device) a host carries: NIC addresses (as /32 or /128) on the NIC itself, and qos.interfaces
+    ranges on master_intf with the entry name as device (the VLAN or bridge device the traffic leaves through) (cached)."""
     cache = state.cache.setdefault("hostqosCarried", {})
     if host not in cache:
         info = _dict(_dict(state.hosts.get(host)).get("hostinfo"))
@@ -404,19 +405,28 @@ def _carried(state: SiteState, host: str) -> list[tuple[str, Any]]:  # pylint: d
                 items = _dict(data).get(family)
                 for item in items if isinstance(items, list) else []:
                     try:
-                        out.append((intf, ipaddress.ip_network(ipaddress.ip_interface(str(_dict(item).get(key))).ip)))
+                        out.append((intf, ipaddress.ip_network(ipaddress.ip_interface(str(_dict(item).get(key))).ip), intf))
                     except ValueError:
                         continue
         qosIntfs = _dict(_dict(_dict(_dict(info.get("Summary")).get("config")).get("qos")).get("interfaces"))
-        for params in qosIntfs.values():
+        for device, params in qosIntfs.items():
             master = _dict(params).get("master_intf")
             for key in ("ipv6_range", "ipv4_range"):
                 ranges = _dict(params).get(key)
                 for val in ranges if isinstance(ranges, list) else [ranges]:
                     if master and val and (net := _net(val)):
-                        out.append((master, net))
+                        out.append((master, net, str(device)))
         cache[host] = out
     return cache[host]
+
+
+def prefixDevice(state: SiteState, host: str, intf: str, prefix: str) -> str:
+    """Return the device a prefix leaves through on a host NIC: the qos.interfaces entry that carries it, else the NIC itself."""
+    net = _net(prefix)
+    for cintf, carried, device in _carried(state, host):
+        if cintf == intf and net is not None and _overlap(net, carried):
+            return device
+    return intf
 
 
 def placePrefix(state: SiteState, hosts: list[str], prefix: str) -> list[tuple[str, str]]:
@@ -426,7 +436,7 @@ def placePrefix(state: SiteState, hosts: list[str], prefix: str) -> list[tuple[s
         return []
     found = set()
     for host in hosts:
-        for intf, carried in _carried(state, host):
+        for intf, carried, _device in _carried(state, host):
             if _overlap(net, carried) and capacity(state, host, intf):
                 found.add((host, intf))
     return sorted(found)
