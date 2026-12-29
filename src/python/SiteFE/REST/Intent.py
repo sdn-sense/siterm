@@ -786,7 +786,7 @@ async def patchIntent(
             site = withoutConnection(loadSiteState(deps, sitename), row["uid"])
             try:
                 if resolved.get("kind") == "hostqos":
-                    resolveHostQoS(site, pinnedHostQoS(resolved, start, end), skip=f"conn+local+{row['uid']}")
+                    resolveHostQoS(site, pinnedHostQoS(resolved, start, end))
                 else:
                     resolveIntent(site, pinnedIntent(resolved, start, end))
             except IntentError as ex:

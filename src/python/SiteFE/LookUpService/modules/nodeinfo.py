@@ -10,8 +10,9 @@ Authors:
 Date: 2021/12/01
 """
 
+from SiteFE.Intents.network import hostQoSUsed, hostsState
 from SiteRMLibs.CustomExceptions import NODE_VLAN_RANGE_EXHAUSTED, NoOptionError
-from SiteRMLibs.MainUtilities import getAllHosts, getFileContentAsJson, strtolist
+from SiteRMLibs.MainUtilities import getAllHosts, getFileContentAsJson, getUTCnow, strtolist
 
 
 def ignoreInterface(intfKey, intfDict, hostinfo):
@@ -61,8 +62,11 @@ class NodeInfo:
     def addNodeInfo(self):
         """Add Agent Node Information"""
         jOut = getAllHosts(self.dbI)
-        for _nodeHostname, nodeDict in list(jOut.items()):
+        for nodeDict in jOut.values():
             nodeDict["hostinfo"] = getFileContentAsJson(nodeDict["hostinfo"])
+        now = getUTCnow()
+        self.hostQoSShares = hostQoSUsed(hostsState(jOut, self.activeDeltas.get("output", {}), now), now, now + 1)
+        for _nodeHostname, nodeDict in list(jOut.items()):
             # ==================================================================================
             # Record used vlans
             # ==================================================================================
@@ -169,6 +173,11 @@ class NodeInfo:
         # BANDWIDTH Service for INTERFACE
         # ==========================================================================================
         if "bwParams" in intfDict and intfDict["bwParams"]:
+            # Host QoS classes commit part of the NIC; SENSE-O must not offer it again for VLAN paths.
+            used = self.hostQoSShares.get((hostname, intf), 0)
+            for key in ("reservableCapacity", "availableCapacity"):
+                if used and key in intfDict["bwParams"]:
+                    intfDict["bwParams"][key] = max(int(intfDict["bwParams"][key]) - used, 0)
             bws = self._addBandwidthService(hostname=hostname, portName=intf)
             intfDict["bwParams"]["bwuri"] = bws
             self._addBandwidthServiceParams(**intfDict["bwParams"])

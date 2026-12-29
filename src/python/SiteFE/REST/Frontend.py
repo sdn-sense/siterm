@@ -13,7 +13,8 @@ Date                    : 2025/07/14
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
-from SiteFE.Intents.hostqos import hostShares, hostsState
+from SiteFE.Intents.hostqos import hostShares
+from SiteFE.Intents.network import hostQoSUsed, hostsState
 from SiteFE.REST.dependencies import (
     DEFAULT_RESPONSES,
     APIResponse,
@@ -687,7 +688,7 @@ async def getactivedeltas(
         **DEFAULT_RESPONSES,
     },
 )
-async def getqosdata(
+async def getqosdata(  # pylint: disable=too-many-locals
     request: Request,
     sitename: str = Path(
         ...,
@@ -710,6 +711,8 @@ async def getqosdata(
     checkSite(deps, sitename)
     # pylint: disable=too-many-nested-blocks
     hosts = deps["dbI"].get("hosts", orderby=["updatedate", "DESC"], limit=limit)
+    now = getUTCnow()
+    hostqos = hostQoSUsed(_hostQoSState(deps), now, now + 1)
     out = {}
     for host in hosts:
         if host.get("updatedate", 0) and (int(host["updatedate"]) + SERVICE_DOWN_TIMEOUT) < getUTCnow():
@@ -725,6 +728,8 @@ async def getqosdata(
         for _intf, intfDict in tmpInf.items():
             maxThrg = tmpH.get("NetInfo", {}).get("interfaces", {}).get(intfDict["master_intf"], {}).get("bwParams", {}).get("maximumCapacity", None)
             if maxThrg:
+                # The Agent sizes L3 classes against the NIC minus host QoS commits; the totals must use the same budget.
+                maxThrg = max(int(maxThrg) - hostqos.get((host.get("hostname"), intfDict["master_intf"]), 0), 0)
                 for ipkey in ["ipv4", "ipv6"]:
                     tmpIP = intfDict.get(f"{ipkey}_range", None)
                     if isinstance(tmpIP, list):
@@ -783,6 +788,11 @@ async def gethostqos(
 ):
     """Return the host QoS classes of one host."""
     checkSite(deps, sitename)
+    return APIResponse.genResponse(request, hostShares(_hostQoSState(deps), hostname))
+
+
+def _hostQoSState(deps):
+    """Return a SiteState with all hosts (hostinfo parsed) and the newest activeDeltas output."""
     hosts = {}
     for host in deps["dbI"].get("hosts"):
         try:
@@ -790,5 +800,4 @@ async def gethostqos(
         except (OSError, ValueError):
             continue
     rows = deps["dbI"].get("activeDeltas", orderby=["insertdate", "DESC"], limit=1)
-    active = evaldict(rows[0]["output"]) if rows else {}
-    return APIResponse.genResponse(request, hostShares(hostsState(hosts, active, getUTCnow()), hostname))
+    return hostsState(hosts, evaldict(rows[0]["output"]) if rows else {}, getUTCnow())

@@ -21,8 +21,7 @@ from datetime import UTC
 import dictdiffer
 from dateutil import parser
 from rdflib import URIRef
-from SiteFE.Intents.hostqos import ITEM, SITE_SCOPE, activeClasses, classShares, hostsState
-from SiteFE.Intents.network import NO_END
+from SiteFE.Intents.network import ITEM, NO_END, SITE_SCOPE, activeClasses, classShares, hostsState
 from SiteFE.LookUpService.modules.rdfhelper import RDFHelper  # TODO: Move to general
 from SiteFE.PolicyService.deltachecks import ConflictChecker
 from SiteFE.PolicyService.stateMachine import StateMachine

@@ -12,8 +12,9 @@ import itertools
 from pprint import pprint
 
 from deepdiff import DeepDiff
-from SiteFE.Intents.hostqos import activeClasses, checkActiveClass, hostsState, nicShares, withoutStates
+from SiteFE.Intents.hostqos import checkActiveClass, withoutStates
 from SiteFE.Intents.models import IntentError
+from SiteFE.Intents.network import hostQoSUsed, hostsState
 from SiteRMLibs.BWService import BWService
 from SiteRMLibs.CustomExceptions import (
     NoOptionError,
@@ -342,7 +343,7 @@ class ConflictChecker(Timing, BWService):
         """Return Mbit/s that active host QoS classes commit on a host NIC during the connection lifetime"""
         timings = self._getTimings(connItems)
         state = hostsState(polcls.hosts, oldConfig, getUTCnow())
-        return nicShares(state, activeClasses(state, timings["start"], timings["end"])).get((hostname, intf), 0)
+        return hostQoSUsed(state, timings["start"], timings["end"]).get((hostname, intf), 0)
 
     def checkhostqos(self, cls, items, oldConfig, newConfig, newDelta=False):
         """Check new and modified host QoS classes one by one against the rest of the new config, as the hostqos intent resolver does"""
@@ -362,6 +363,7 @@ class ConflictChecker(Timing, BWService):
             except IntentError as ex:
                 raise OverlapException(f"Host QoS {connID}: {ex.detail}") from ex
             state.active["hostqos"][connID] = items[connID]
+            state.cache.clear()
 
     def _checkRemainingBandwidth(self, polcls, hostname, hostitems, connItems, oldConfig):
         """Check Remaining Bandwidth on device ports"""
