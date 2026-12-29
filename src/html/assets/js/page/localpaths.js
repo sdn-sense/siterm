@@ -70,8 +70,18 @@ function loadPerm() {
     });
 }
 
+function isHostQoS(rec) {
+    return (rec.intent || {}).kind === "hostqos";
+}
+
 function summarize(rec) {
-    var conn = ((rec.resolved || {}).connections || (rec.intent || {}).connections || [])[0] || {};
+    if (isHostQoS(rec)) {
+        var classes = (rec.intent.classes || []).map(function(cls) {
+            return cls.name + " " + cls.commit + (cls.max ? "-" + cls.max : "") + " " + (cls.unit === "gbps" ? "Gbit/s" : "Mbit/s");
+        });
+        return {terms: "Host QoS on " + (rec.intent.host || "the whole site"), vlan: "", bw: classes.join(", ")};
+    }
+    var conn =((rec.resolved || {}).connections || (rec.intent || {}).connections || [])[0] || {};
     var terms = (conn.terminals || []).map(function(t) {
         return t.uri || (t.node + " " + t.port);
     }).join(" to ");
@@ -160,10 +170,12 @@ function renderRows(rows) {
         tr.appendChild(el("td", showTime(sched.end)));
         tr.appendChild(el("td", rec.author));
         var actions = el("td");
-        var view = el("a", "Diagram");
-        view.href = "/api/" + encodeURIComponent(sitename) + "/intents/" + encodeURIComponent(rec.id) + "/archify";
-        view.target = "_blank";
-        view.rel = "noopener";
+        var view = el("a", isHostQoS(rec) ? "Host QoS" : "Diagram");
+        view.href = isHostQoS(rec) ? "/hostqos.html" : "/api/" + encodeURIComponent(sitename) + "/intents/" + encodeURIComponent(rec.id) + "/archify";
+        if (!isHostQoS(rec)) {
+            view.target = "_blank";
+            view.rel = "noopener";
+        }
         actions.appendChild(view);
         addActionButtons(actions, tr, rec);
         tr.appendChild(actions);
@@ -179,17 +191,19 @@ function actionButton(label, cls, handler) {
 }
 
 function addActionButtons(actions, tr, rec) {
+    // Host QoS changes need admin; path intents need write.
+    var change = isHostQoS(rec) ? 4 : 2;
     if (perm >= 4 && EDITABLE_STATES.indexOf(rec.state) >= 0) {
         actions.appendChild(actionButton("Edit times", "btn-outline-secondary", function() {
             toggleEditor(tr, rec);
         }));
     }
-    if (perm >= 2 && DELETABLE_STATES.indexOf(rec.state) >= 0) {
+    if (perm >= change && DELETABLE_STATES.indexOf(rec.state) >= 0) {
         actions.appendChild(actionButton("Delete", "btn-outline-danger", function() {
             deleteIntent(rec, tr);
         }));
     }
-    if (perm >= 2 && rec.state === "expired") {
+    if (perm >= change && rec.state === "expired") {
         actions.appendChild(actionButton("Submit again", "btn-outline-secondary", function() {
             submitAgain(rec, tr);
         }));
