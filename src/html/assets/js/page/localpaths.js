@@ -198,6 +198,11 @@ function addActionButtons(actions, tr, rec) {
             toggleEditor(tr, rec);
         }));
     }
+    if (isHostQoS(rec) && perm >= 4 && ["scheduled", "activated"].indexOf(rec.state) >= 0) {
+        actions.appendChild(actionButton("Edit classes", "btn-outline-secondary", function() {
+            window.location.href = "/hostqos.html?edit=" + encodeURIComponent(rec.id);
+        }));
+    }
     if (perm >= change && DELETABLE_STATES.indexOf(rec.state) >= 0) {
         actions.appendChild(actionButton("Delete", "btn-outline-danger", function() {
             deleteIntent(rec, tr);

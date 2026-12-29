@@ -7,10 +7,14 @@ var POLL_MS = 5000;
 var ADMIN = 4;
 var PENDING_STATES = ["submitting", "committed", "activating", "deleting"];
 var DELETABLE_STATES = ["committed", "scheduled", "activating", "activated"];
+// Classes change in place only once the previous change is active.
+var EDITABLE_STATES = ["scheduled", "activated"];
 var PERM_LEVELS = {r: 1, read: 1, w: 2, write: 2, rw: 3, readwrite: 3, "read-write": 3, a: 4, admin: 4};
 var perm = 0;
 var pollTimer = null;
 var listReq = null;
+// Set while the form edits a booked intent: {id, etag, label}.
+var editing = null;
 
 function byId(id) {
     return document.getElementById(id);
@@ -220,8 +224,12 @@ function buildIntent() {
     return body;
 }
 
+function requestBody() {
+    return editing ? {classes: buildIntent().classes} : buildIntent();
+}
+
 function updateJson() {
-    byId("hq_json").textContent = JSON.stringify(buildIntent(), null, 2);
+    byId("hq_json").textContent = JSON.stringify(requestBody(), null, 2);
     byId("hq_preview").textContent = "";
 }
 
@@ -258,16 +266,24 @@ function renderPreview(doc) {
 function send(dryRun) {
     clearErrors();
     var hint = byId("hq_submit_hint");
-    hint.textContent = dryRun ? "Checking placement..." : "Submitting...";
-    $.ajax({
-        url: "/api/" + sitename + "/intents" + (dryRun ? "?dry_run=true" : ""),
+    hint.textContent = dryRun ? "Checking placement..." : editing ? "Saving..." : "Submitting...";
+    var query = dryRun ? "?dry_run=true" : "";
+    var req = editing ? {
+        url: "/api/" + sitename + "/intents/" + encodeURIComponent(editing.id) + query,
+        type: "PATCH",
+        contentType: "application/merge-patch+json",
+        headers: {"If-Match": editing.etag},
+    } : {
+        url: "/api/" + sitename + "/intents" + query,
         type: "POST",
         contentType: "application/json",
         headers: dryRun ? {} : {"Idempotency-Key": crypto.randomUUID()},
-        data: JSON.stringify(buildIntent()),
+    };
+    $.ajax($.extend(req, {
+        data: JSON.stringify(requestBody()),
         dataType: "json",
         error: function(xhr) {
-            hint.textContent = dryRun ? "Preview failed." : "Submit failed.";
+            hint.textContent = dryRun ? "Preview failed." : editing ? "Save failed." : "Submit failed.";
             showProblem(parseProblem(xhr));
         },
         success: function(doc) {
@@ -276,8 +292,69 @@ function send(dryRun) {
                 renderPreview(doc);
                 return;
             }
-            hint.textContent = "Submitted. State: " + doc.state + ".";
+            if (editing) {
+                stopEdit();
+                hint.textContent = "Saved. The hosts apply the new rates on their next run, without removing the classes.";
+            } else {
+                hint.textContent = "Submitted. State: " + doc.state + ".";
+            }
             loadList();
+        },
+    }));
+}
+
+// Edit a booked intent -------------------------------------------------
+
+function setEditMode(on) {
+    ["hq_host", "hq_alias", "hq_start_now", "hq_end_none"].forEach(function(id) {
+        byId(id).disabled = on;
+    });
+    byId("hq_start").disabled = on || byId("hq_start_now").checked;
+    byId("hq_end").disabled = on || byId("hq_end_none").checked;
+    byId("hq_submit").textContent = on ? "Save changes" : "Submit";
+    byId("hq_cancel").hidden = !on;
+    byId("hq_edit_status").textContent = on
+        ? "Editing the classes of " + editing.label + ". Scope and alias stay as booked; change start and end on the Local paths page."
+        : "";
+}
+
+function stopEdit() {
+    editing = null;
+    setEditMode(false);
+    clearErrors();
+    byId("hq_preview").textContent = "";
+    byId("hq_alias").value = "";
+    renderClasses([{}]);
+}
+
+function startEdit(id) {
+    clearErrors();
+    byId("hq_edit_status").textContent = "Loading the booked classes...";
+    // The ETag comes from the single-resource GET so the PATCH matches the current version.
+    $.ajax({
+        url: "/api/" + sitename + "/intents/" + encodeURIComponent(id),
+        dataType: "json",
+        error: function(xhr) {
+            byId("hq_edit_status").textContent = "";
+            showProblem(parseProblem(xhr));
+        },
+        success: function(rec, status, xhr) {
+            var intent = rec.intent || {};
+            var etag = xhr.getResponseHeader("ETag");
+            if (intent.kind !== "hostqos" || !etag || EDITABLE_STATES.indexOf(rec.state) < 0) {
+                byId("hq_edit_status").textContent = "";
+                showProblem({title: "Cannot edit", detail: "Only a scheduled or activated host QoS booking can be edited (state: " + rec.state + ")."});
+                return;
+            }
+            editing = {id: rec.id, etag: etag, label: rec.alias || rec.id};
+            byId("hq_host").value = intent.host || "";
+            byId("hq_alias").value = rec.alias || "";
+            renderClasses((intent.classes || []).map(function(cls) {
+                return {name: cls.name, prefixes: (cls.prefixes || []).join(", "), commit: cls.commit, max: cls.max, unit: cls.unit || "mbps"};
+            }));
+            setEditMode(true);
+            byId("hq_preview").textContent = "";
+            byId("hq_classes").scrollIntoView();
         },
     });
 }
@@ -353,6 +430,14 @@ function renderRows(rows, active) {
         tr.appendChild(el("td", showTime((rec.schedule || {}).start)));
         tr.appendChild(el("td", showTime((rec.schedule || {}).end)));
         var actions = el("td");
+        if (perm >= ADMIN && EDITABLE_STATES.indexOf(rec.state) >= 0) {
+            var edit = el("button", "Edit", "btn btn-outline-secondary mr-2");
+            edit.type = "button";
+            edit.addEventListener("click", function() {
+                startEdit(rec.id);
+            });
+            actions.appendChild(edit);
+        }
         if (perm >= ADMIN && DELETABLE_STATES.indexOf(rec.state) >= 0) {
             var btn = el("button", "Delete", "btn btn-outline-danger");
             btn.type = "button";
@@ -430,6 +515,10 @@ function applyPerm(info) {
     byId("hq_submit").disabled = !admin;
     byId("hq_perm").textContent = admin ? "" : "Host QoS needs admin permission. You can see what is booked, not change it.";
     loadList();
+    var editId = new URLSearchParams(window.location.search).get("edit");
+    if (admin && editId) {
+        startEdit(editId);
+    }
 }
 
 function loadPerm() {
@@ -461,6 +550,7 @@ function wire() {
     byId("hq_submit").addEventListener("click", function() {
         send(false);
     });
+    byId("hq_cancel").addEventListener("click", stopEdit);
     byId("hq_refresh").addEventListener("click", loadList);
     document.addEventListener("visibilitychange", function() {
         if (!document.hidden) {
