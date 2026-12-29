@@ -174,6 +174,20 @@ def nicShares(state: SiteState, classes: list[dict]) -> dict[tuple[str, str], in
     return out
 
 
+def hostShares(state: SiteState, hostname: str) -> list[dict]:
+    """Return the started classes that land on hostname's NICs: [{uri, name, intf, commit, max, prefixes, state}], rates in Mbit/s, state as last reported."""
+    out = []
+    for cls in activeClasses(state, state.now, state.now + 1):
+        if cls["scope"] not in (SITE_SCOPE, hostname):
+            continue
+        params = _dict(_dict(_dict(_dict(state.active["hostqos"][cls["uri"]]).get(cls["scope"])).get(ITEM)).get("_params"))
+        reported = _dict(_dict(params.get("hoststates")).get(hostname))
+        for (host, intf), share in sorted(classShares(state, cls, None if cls["scope"] == SITE_SCOPE else cls["scope"]).items()):
+            if host == hostname:
+                out.append({"uri": cls["uri"], "name": cls["name"], "intf": intf, **share, "state": reported.get(intf, "")})
+    return out
+
+
 def _checkHost(state: SiteState, host: str | None) -> None:
     """Raise when a host scope names an unknown, silent or QoS-disabled host."""
     if host is None:

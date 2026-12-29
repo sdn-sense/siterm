@@ -13,6 +13,7 @@ Date                    : 2025/07/14
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
+from SiteFE.Intents.hostqos import hostShares, hostsState
 from SiteFE.REST.dependencies import (
     DEFAULT_RESPONSES,
     APIResponse,
@@ -736,3 +737,58 @@ async def getqosdata(
             else:
                 print(f"QoS Configure for {intfDict['master_intf']} {host.get('hostname', 'null')}, but it is not defined in agent config. Misconfig.")
     return APIResponse.genResponse(request, [out])
+
+
+# =========================================================
+# /api/{sitename}/frontend/hostqos
+# =========================================================
+@router.get(
+    "/{sitename}/frontend/hostqos",
+    summary="Get host QoS classes of a host",
+    description=(
+        "Returns the started host QoS classes that land on the NICs of the host, with the host's share of commit and max in Mbit/s, "
+        "the prefixes carried by that NIC and the state the host last reported. Used by the Agent to write its FireQOS classes."
+    ),
+    tags=["Frontend"],
+    responses={
+        **{
+            200: {
+                "description": "Host QoS classes of the host (empty list when none).",
+                "content": {
+                    "application/json": {
+                        "example": [
+                            {
+                                "uri": "urn:ogf:network:example.org:2026:service+hostqos:conn+local+1234:qos+atlas",
+                                "name": "atlas",
+                                "intf": "enp65s0f0np0",
+                                "commit": 32000,
+                                "max": 100000,
+                                "prefixes": ["2001:db8:10:1::/64"],
+                                "state": "activated",
+                            }
+                        ]
+                    }
+                },
+            },
+        },
+        **DEFAULT_RESPONSES,
+    },
+)
+async def gethostqos(
+    request: Request,
+    sitename: str = Path(..., description="The site name.", examples=[startupConfig.get("SITENAME", "default")]),
+    hostname: str = Query(..., max_length=255, description="The host to return the classes for."),
+    deps=Depends(apiReadDeps),
+    _forbid=Depends(forbidExtraQueryParams("hostname")),
+):
+    """Return the host QoS classes of one host."""
+    checkSite(deps, sitename)
+    hosts = {}
+    for host in deps["dbI"].get("hosts"):
+        try:
+            hosts[host["hostname"]] = {**host, "hostinfo": getFileContentAsJson(host.get("hostinfo", ""))}
+        except (OSError, ValueError):
+            continue
+    rows = deps["dbI"].get("activeDeltas", orderby=["insertdate", "DESC"], limit=1)
+    active = evaldict(rows[0]["output"]) if rows else {}
+    return APIResponse.genResponse(request, hostShares(hostsState(hosts, active, getUTCnow()), hostname))
