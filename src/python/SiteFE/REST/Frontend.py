@@ -11,8 +11,11 @@ Date                    : 2025/07/14
 """
 
 import os
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, status
+from prometheus_client import CONTENT_TYPE_LATEST
+from pydantic import BaseModel, ConfigDict, Field
 from SiteFE.Intents.hostqos import hostShares
 from SiteFE.Intents.network import hostQoSUsed, hostsState
 from SiteFE.REST.dependencies import (
@@ -20,6 +23,7 @@ from SiteFE.REST.dependencies import (
     APIResponse,
     apiPublicDeps,
     apiReadDeps,
+    apiWriteDeps,
     checkReadyState,
     checkSite,
     forbidExtraQueryParams,
@@ -31,6 +35,7 @@ from SiteRMLibs.DefaultParams import (
     SERVICE_DOWN_TIMEOUT,
 )
 from SiteRMLibs.MainUtilities import (
+    dumpFileContentAsJson,
     evaldict,
     getFileContentAsJson,
     getstartupconfig,
@@ -801,3 +806,159 @@ def _hostQoSState(deps):
             continue
     rows = deps["dbI"].get("activeDeltas", orderby=["insertdate", "DESC"], limit=1)
     return hostsState(hosts, evaldict(rows[0]["output"]) if rows else {}, getUTCnow())
+
+
+# =========================================================
+# /api/{sitename}/frontend/qosstats
+# =========================================================
+QOS_STATS_FILE = "qosstats.json"
+QOS_COUNTERS = ("bytes", "packets", "drops", "overlimits", "requeues")
+QOS_LABELS = ("interface", "device", "direction", "name", "classid", "uri")
+
+
+class QoSClassStat(BaseModel):
+    """Counters of one FireQOS class on a host."""
+
+    model_config = ConfigDict(extra="forbid")
+    interface: str = Field(pattern=r"^[A-Za-z0-9_.:@-]{1,32}$")
+    device: str = Field(pattern=r"^[A-Za-z0-9_.:@-]{1,32}$")
+    direction: Literal["input", "output"]
+    name: str = Field(pattern=r"^[A-Za-z0-9_./-]{1,64}$")
+    classid: str = Field(pattern=r"^[0-9a-f]{1,4}:[0-9a-f]{1,4}$")
+    uri: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.:+/%=-]{1,512}$")
+    commit_mbit: int | None = Field(default=None, ge=0)
+    max_mbit: int | None = Field(default=None, ge=0)
+    bytes: int = Field(default=0, ge=0)
+    packets: int = Field(default=0, ge=0)
+    drops: int = Field(default=0, ge=0)
+    overlimits: int = Field(default=0, ge=0)
+    requeues: int = Field(default=0, ge=0)
+
+
+class QoSStats(BaseModel):
+    """FireQOS class counters of one host, as the Agent read them."""
+
+    model_config = ConfigDict(extra="forbid")
+    time: int = Field(ge=0)
+    classes: list[QoSClassStat] = Field(max_length=4096)
+
+
+def _qosStatsFile(row):
+    """Return the counters file of a hosts row (next to its hostinfo file), or None when the row has no hostinfo."""
+    return os.path.join(os.path.dirname(row["hostinfo"]), QOS_STATS_FILE) if row.get("hostinfo") else None
+
+
+def _promValue(value):
+    """Escape a Prometheus label value."""
+    return str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def _promLabels(hostname, cls):
+    """Return the Prometheus label set of one class."""
+    labels = {"hostname": hostname, **{("class" if key == "name" else key): cls.get(key) or "" for key in QOS_LABELS}}
+    return ",".join(f'{key}="{_promValue(val)}"' for key, val in labels.items())
+
+
+def qosStatsPrometheus(docs):
+    """Render host counter documents as Prometheus text: a counter per tc statistic, commit and max gauges, and the read time per host."""
+    lines = []
+    for key in QOS_COUNTERS:
+        lines += [f"# HELP siterm_qos_class_{key}_total FireQOS class {key} from tc -s.", f"# TYPE siterm_qos_class_{key}_total counter"]
+        lines += [f"siterm_qos_class_{key}_total{{{_promLabels(doc['hostname'], cls)}}} {int(cls.get(key, 0))}" for doc in docs for cls in doc.get("classes", [])]
+    for key in ("commit_mbit", "max_mbit"):
+        lines += [f"# HELP siterm_qos_class_{key} FireQOS class {key.split('_', maxsplit=1)[0]} in Mbit/s.", f"# TYPE siterm_qos_class_{key} gauge"]
+        lines += [f"siterm_qos_class_{key}{{{_promLabels(doc['hostname'], cls)}}} {int(cls[key])}" for doc in docs for cls in doc.get("classes", []) if cls.get(key) is not None]
+    lines += ["# HELP siterm_qos_stats_time_seconds When the Agent read the counters (UTC epoch).", "# TYPE siterm_qos_stats_time_seconds gauge"]
+    lines += [f'siterm_qos_stats_time_seconds{{hostname="{_promValue(doc["hostname"])}"}} {int(doc.get("time", 0))}' for doc in docs]
+    return "\n".join(lines) + "\n"
+
+
+@router.put(
+    "/{sitename}/frontend/qosstats/{hostname}",
+    summary="Upload FireQOS class counters of a host. THIS IS INTERNAL API CALL FOR AGENTS.",
+    description="Replaces the stored counters of the host with this upload. Only the latest upload is kept, as a file next to the host's hostinfo.",
+    tags=["Frontend"],
+    responses={
+        200: {"description": "Counters stored.", "content": {"application/json": {"example": {"status": "UPDATED"}}}},
+        404: {"description": "The host is not known to the Frontend.", "content": {"application/json": {"example": {"detail": "Host dtn1 is not known. Register it with POST /hosts first."}}}},
+        **DEFAULT_RESPONSES,
+    },
+)
+async def putqosstats(
+    request: Request,
+    item: QoSStats,
+    sitename: str = Path(..., description="The site name.", examples=[startupConfig.get("SITENAME", "default")]),
+    hostname: str = Path(..., max_length=255, description="The host the counters belong to."),
+    deps=Depends(apiWriteDeps),
+    _forbid=Depends(forbidExtraQueryParams()),
+):
+    """Store the latest FireQOS class counters of a host."""
+    checkSite(deps, sitename)
+    rows = deps["dbI"].get("hosts", limit=1, search=[["hostname", hostname]])
+    fname = _qosStatsFile(rows[0]) if rows else None
+    if not fname:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Host {hostname} is not known. Register it with POST /hosts first.")
+    dumpFileContentAsJson(fname, {"hostname": hostname, "received": getUTCnow(), **item.model_dump()})
+    return APIResponse.genResponse(request, {"status": "UPDATED"})
+
+
+@router.get(
+    "/{sitename}/frontend/qosstats",
+    summary="Get the latest FireQOS class counters",
+    description=(
+        "Returns the latest counters each host uploaded: per FireQOS class its interface, device, direction, class name and tc handle, "
+        "the host QoS class URI for host QoS classes, commit and max in Mbit/s, and bytes, packets, drops, overlimits and requeues. "
+        "Filter with `hostname`. `format=prometheus` returns the same data in the Prometheus text format."
+    ),
+    tags=["Frontend"],
+    responses={
+        200: {
+            "description": "Latest counters per host.",
+            "content": {
+                "application/json": {
+                    "example": [
+                        {
+                            "hostname": "dtn1.example.org",
+                            "time": 1798000000,
+                            "received": 1798000001,
+                            "classes": [
+                                {
+                                    "interface": "enp1-output",
+                                    "device": "enp1",
+                                    "direction": "output",
+                                    "name": "hq0",
+                                    "classid": "1:11",
+                                    "uri": "urn:ogf:network:example.org:2026:service+hostqos:conn+local+1234:qos+atlas",
+                                    "commit_mbit": 32000,
+                                    "max_mbit": 100000,
+                                    "bytes": 123456789,
+                                    "packets": 98765,
+                                    "drops": 0,
+                                    "overlimits": 12,
+                                    "requeues": 0,
+                                }
+                            ],
+                        }
+                    ]
+                },
+                CONTENT_TYPE_LATEST: {},
+            },
+        },
+        **DEFAULT_RESPONSES,
+    },
+)
+async def getqosstats(
+    request: Request,
+    sitename: str = Path(..., description="The site name.", examples=[startupConfig.get("SITENAME", "default")]),
+    hostname: str | None = Query(None, max_length=255, description="Only this host."),
+    format: Literal["json", "prometheus"] = Query("json", description="json, or prometheus for the Prometheus text format."),  # pylint: disable=redefined-builtin
+    deps=Depends(apiReadDeps),
+    _forbid=Depends(forbidExtraQueryParams("hostname", "format")),
+):
+    """Return the latest FireQOS class counters of all hosts or one host."""
+    checkSite(deps, sitename)
+    rows = deps["dbI"].get("hosts", search=[["hostname", hostname]]) if hostname else deps["dbI"].get("hosts")
+    docs = [doc for row in sorted(rows, key=lambda row: row["hostname"]) if (fname := _qosStatsFile(row)) and (doc := getFileContentAsJson(fname))]
+    if format == "prometheus":
+        return Response(content=qosStatsPrometheus(docs), media_type=CONTENT_TYPE_LATEST)
+    return APIResponse.genResponse(request, docs)

@@ -178,6 +178,7 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
                 qosStop = self.qosStopped()
                 if not qosStop:
                     self.startqos()
+                self.reportQoSStats()
             else:
                 self.logger.info("QoS is not configured to be applied")
             if not self.config.getboolean("agent", "nodscp"):

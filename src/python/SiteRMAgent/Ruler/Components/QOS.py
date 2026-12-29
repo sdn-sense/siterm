@@ -51,7 +51,9 @@ Date: 2021/01/20
 """
 
 import filecmp
+import glob
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -75,9 +77,15 @@ SHAPING_DIRECTIONS = {"bidirectional": "bidirectional", "ingress": "input", "egr
 # Host QoS prefixes are local: outgoing traffic matches them as source, incoming as destination.
 HOSTQOS_MATCH = {"input": "dst", "output": "src"}
 SAFE_URI = re.compile(r"[A-Za-z0-9_.:+/%=-]{1,512}")
+# FireQOS writes one state file per interface block: <interface name>.conf with KEY="value" lines.
+FIREQOS_STATE = "/var/run/fireqos"
+STATE_LINE = re.compile(r"([A-Za-z0-9_]+)=([\"'])(.*)\2")
+DEVICE = re.compile(r"[A-Za-z0-9_.:@-]{1,32}")
+CLASSID = re.compile(r"[0-9a-f]{1,4}:[0-9a-f]{1,4}")
+STAT_KEYS = ("bytes", "packets", "drops", "overlimits", "requeues")
 
 
-class QOS:
+class QOS:  # pylint: disable=too-many-public-methods
     """QOS class to install new limit rules."""
 
     # pylint: disable=E1101
@@ -471,6 +479,60 @@ class QOS:
                     continue
                 out = {"uuidtype": "hostqos", "uuid": cls["uri"], "hostname": self.hostname, "hostport": intf, "uuidstate": state}
                 self.requestHandler.makeHttpCall("POST", f"/api/{self.sitename}/deltas/{quote(cls['uri'], safe='')}/timestates", data=out, retries=1, raiseEx=False, useragent="Ruler")
+
+    @staticmethod
+    def _fireqosState(path):
+        """Return the KEY="value" variables of a FireQOS state file; the file is read as text, never sourced."""
+        out = {}
+        with open(path, encoding="utf-8") as fd:
+            for line in fd:
+                if match := STATE_LINE.fullmatch(line.strip()):
+                    out[match.group(1)] = match.group(3)
+        return out
+
+    @staticmethod
+    def _mbit(value):
+        """Return a FireQOS rate (bytes per second) in Mbit/s, or None when it is not a number."""
+        return int(value) * 8 // 1000000 if str(value).isdigit() else None
+
+    def qosStats(self):  # pylint: disable=too-many-locals
+        """Return tc counters of every FireQOS class, labelled with its FireQOS interface and class name, and the host QoS URI for hq classes."""
+        uris = {}
+        for intf, classes in self.hostQoS.items():
+            for qosType in ("input", "output"):
+                uris[f"{intf}-{qosType}"] = {f"hq{idx}": cls["uri"] for idx, cls in enumerate(classes)}
+        out = []
+        for fname in sorted(glob.glob(os.path.join(FIREQOS_STATE, "*.conf"))):
+            state = self._fireqosState(fname)
+            dev, name = state.get("interface_realdev", ""), state.get("interface_name", "")
+            if not DEVICE.fullmatch(dev) or not DEVICE.fullmatch(name):
+                continue
+            limits = {}
+            for key, val in state.items():
+                if key.startswith("class_") and key.endswith("_classid") and CLASSID.fullmatch(val):
+                    limits[val] = (state.get(f"{key[:-8]}_rate"), state.get(f"{key[:-8]}_ceil"))
+            tcout, _err = externalCommand(f"tc -j -s class show dev {dev}")
+            stats = {str(item.get("handle")): item["stats"] for item in json.loads(tcout or "[]") if isinstance(item, dict) and isinstance(item.get("stats"), dict)}
+            for entry in state.get("interface_classes", "").split():
+                cname, _, classid = entry.partition("|")
+                if classid not in stats:
+                    continue
+                rate, ceil = (state.get("interface_rate"), state.get("interface_ceil")) if cname == "TOTAL" else limits.get(classid, (None, None))
+                item = {"interface": name, "device": dev, "direction": state.get("interface_inout"), "name": cname, "classid": classid}
+                item.update({"uri": uris.get(name, {}).get(cname), "commit_mbit": self._mbit(rate), "max_mbit": self._mbit(ceil)})
+                item.update({key: int(stats[classid].get(key, 0)) for key in STAT_KEYS})
+                out.append(item)
+        return out
+
+    def reportQoSStats(self):
+        """Upload the FireQOS class counters of this host to the Frontend; a failure is logged and never stops the Ruler."""
+        try:
+            classes = self.qosStats()
+        except (OSError, ValueError, TypeError) as ex:
+            self.logger.warning(f"Failed to read FireQOS class counters: {ex}")
+            return
+        data = {"time": getUTCnow(), "classes": classes}
+        self.requestHandler.makeHttpCall("PUT", f"/api/{self.sitename}/frontend/qosstats/{quote(self.hostname, safe='')}", data=data, retries=1, raiseEx=False, useragent="Ruler")
 
     def _installQos(self, newFile):
         """Install newFile and restart FireQOS; when FireQOS fails, restore the previous file, restart it and re-raise."""
