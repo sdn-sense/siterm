@@ -105,3 +105,45 @@ def buildDelta(state: SiteState, resolved: dict, connuuid: str) -> tuple[str, li
         return graph.serialize(format="ntriples"), subnets
     except Exception as ex:
         raise IntentError(500, "delta-build-failed", "Delta build failed", "The delta could not be serialized.") from ex
+
+
+def hostQoSService(state: SiteState, host: str | None) -> str:
+    """Return the URI of the site (host None) or host hostqos service."""
+    return f"{sitePrefix(state)}:{host}:service+hostqos" if host else f"{sitePrefix(state)}:service+hostqos"
+
+
+def buildHostQoSDelta(state: SiteState, resolved: dict, uid: str) -> tuple[str, list[str]]:
+    """Return (N-Triples, class URIs) of the addition delta of a resolved host QoS intent; one BandwidthService per class."""
+    internal = resolved["_internal"]
+    window, tag = (internal["start"], internal["end"]), f"local+{uid}"
+    svcuri = URIRef(hostQoSService(state, resolved["host"]))
+    graph = Graph()
+    graph.bind("mrs", MRS)
+    graph.bind("nml", NML)
+    uris = []
+    for cls in internal["classes"]:
+        bwuri = URIRef(f"{svcuri}:conn+{tag}:qos+{cls['name']}")
+        uris.append(str(bwuri))
+        graph.add((svcuri, NML.hasService, bwuri))
+        graph.add((bwuri, RDF.type, MRS.BandwidthService))
+        graph.add((bwuri, NML.name, Literal(cls["name"])))
+        graph.add((bwuri, MRS.tag, Literal(tag)))
+        graph.add((bwuri, MRS.type, Literal("guaranteedCapped" if cls["commit_mbps"] == cls["max_mbps"] else "softCapped")))
+        graph.add((bwuri, MRS.unit, Literal("mbps")))
+        graph.add((bwuri, MRS.priority, Literal("0")))
+        graph.add((bwuri, MRS.granularity, Literal("100")))
+        for key, val in (("reservableCapacity", cls["commit_mbps"]), ("availableCapacity", cls["commit_mbps"]), ("maximumCapacity", cls["max_mbps"])):
+            graph.add((bwuri, MRS[key], Literal(int(val), datatype=XSD.long)))
+        for version in (6, 4):
+            values = [prefix for prefix in cls["prefixes"] if ipVersion(prefix) == version]
+            if values:
+                addr = URIRef(f"{bwuri}:ipv{version}-prefix-list")
+                graph.add((bwuri, MRS.hasNetworkAddress, addr))
+                graph.add((addr, RDF.type, MRS.NetworkAddress))
+                graph.add((addr, MRS.type, Literal(f"ipv{version}-prefix-list")))
+                graph.add((addr, MRS.value, Literal(",".join(values))))
+        _lifetime(graph, bwuri, *window)
+    try:
+        return graph.serialize(format="ntriples"), uris
+    except Exception as ex:
+        raise IntentError(500, "delta-build-failed", "Delta build failed", "The delta could not be serialized.") from ex
