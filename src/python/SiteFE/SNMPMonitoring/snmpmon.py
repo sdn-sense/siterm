@@ -375,7 +375,7 @@ class ActiveWrapper:
     def generateReport(self, out):
         """Generate output"""
         self.__clean()
-        for key in ["vsw", "rst", "kube", "singleport"]:
+        for key in ["vsw", "rst", "kube", "singleport", "hostqos"]:
             self.loopActKey(key, out)
         result = copy.deepcopy(self.reports)
         self.__clean()
