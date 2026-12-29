@@ -296,6 +296,7 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
         """Defined Topology and Main Services available."""
         # Add main Topology
         out = self._addTopTology()
+        self._addHostQoSService()
         # Add Service for each Switch
         for switchName in self.config.get(self.sitename, "switch"):
             out["hostname"] = switchName

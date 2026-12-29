@@ -21,6 +21,8 @@ from datetime import UTC
 import dictdiffer
 from dateutil import parser
 from rdflib import URIRef
+from SiteFE.Intents.hostqos import ITEM, SITE_SCOPE, activeClasses, classShares, hostsState
+from SiteFE.Intents.network import NO_END
 from SiteFE.LookUpService.modules.rdfhelper import RDFHelper  # TODO: Move to general
 from SiteFE.PolicyService.deltachecks import ConflictChecker
 from SiteFE.PolicyService.stateMachine import StateMachine
@@ -249,7 +251,7 @@ class PolicyService(RDFHelper, Timing, BWService):
 
     def _addDefaultTimeBWWrap(self, out):
         """Add default time and bw to all output"""
-        for key in ["vsw", "singleport", "kube", "rst"]:
+        for key in ["vsw", "singleport", "kube", "rst", "hostqos"]:
             out = self._addDefaultTimeBW(out, key)
         return out
 
@@ -416,6 +418,7 @@ class PolicyService(RDFHelper, Timing, BWService):
         out = self._parseHostInfo(gIn, out)
         # Parse single ports which are not connected to any service
         out = self._parseSinglePort(gIn, out)
+        out = self._parseHostQoS(gIn, out)
         # Generate new default start and end time
         self.__generateStartEnd()
         out = self._addDefaultTimeBWWrap(out)
@@ -576,24 +579,44 @@ class PolicyService(RDFHelper, Timing, BWService):
             scanVals["uri"] = str(item)
             self.getTimeScheduling(gIn, item, returnout)
             self._hasTags(gIn, item, scanVals)
-            for key in [
-                "availableCapacity",
-                "granularity",
-                "maximumCapacity",
-                "priority",
-                "reservableCapacity",
-                "type",
-                "unit",
-            ]:
-                out = self.queryGraph(gIn, item, search=URIRef(f"{self.prefixes['mrs']}{key}"))
-                if out:
-                    try:
-                        scanVals[key] = int(out[0])
-                    except ValueError:
-                        scanVals[key] = str(out[0])
+            self._bwServiceParams(gIn, item, scanVals)
 
-    def _hasNetwork(self, gIn, bidPort, returnout, vswParams=False):
-        """Query Graph and get ip address, type and uri"""
+    def _bwServiceParams(self, gIn, bwuri, scanVals):
+        """Read the BandwidthService values of bwuri into scanVals"""
+        for key in [
+            "availableCapacity",
+            "granularity",
+            "maximumCapacity",
+            "priority",
+            "reservableCapacity",
+            "type",
+            "unit",
+        ]:
+            out = self.queryGraph(gIn, bwuri, search=URIRef(f"{self.prefixes['mrs']}{key}"))
+            if out:
+                try:
+                    scanVals[key] = int(out[0])
+                except ValueError:
+                    scanVals[key] = str(out[0])
+
+    def _parseHostQoS(self, gIn, out):
+        """Parse host QoS classes of the site and host hostqos services into out['hostqos'][<class>][<'site' or host>][ITEM]"""
+        scopes = {SITE_SCOPE: f"{self.prefixes['site']}:service+hostqos"}
+        scopes.update({host: f"{self.prefixes['site']}:{host}:service+hostqos" for host in self.hosts})
+        for scope, svcuri in scopes.items():
+            for bwuri in self.queryGraph(gIn, URIRef(svcuri), search=URIRef(f"{self.prefixes['nml']}hasService")):
+                item = {"uri": str(bwuri), "hasService": {"uri": str(bwuri)}}
+                name = self.queryGraph(gIn, bwuri, search=URIRef(f"{self.prefixes['nml']}name"))
+                item["name"] = str(name[0]) if name else str(bwuri).rsplit("+", 1)[-1]
+                self.getTimeScheduling(gIn, bwuri, item)
+                self._hasNetwork(gIn, bwuri, item, prefixLists=True)
+                self._bwServiceParams(gIn, bwuri, item["hasService"])
+                # Lifetime and tag also at class level, where Timing and checkActiveConfig look for them.
+                out.setdefault("hostqos", {})[str(bwuri)] = {"_params": copy.deepcopy(item.get("_params", {})), scope: {ITEM: item}}
+        return out
+
+    def _hasNetwork(self, gIn, bidPort, returnout, vswParams=False, prefixLists=False):
+        """Query Graph and get ip address, type and uri; prefixLists also keeps ipv4/ipv6-prefix-list values as lists"""
         if not vswParams:
             self._hasTags(gIn, bidPort, returnout)
         # Get all hasNetworkAddress items
@@ -612,6 +635,8 @@ class PolicyService(RDFHelper, Timing, BWService):
                 name = "ipv4-address"
             elif out1 and "ipv6-address" in str(out1):
                 name = "ipv6-address"
+            elif prefixLists and out1 and str(out1[0]) in ("ipv4-prefix-list", "ipv6-prefix-list"):
+                name = str(out1[0])
             else:
                 continue
             vals = scanVals.setdefault(name, {})
@@ -619,7 +644,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             vals["type"] = "|".join([str(item) for item in sorted(out1)])
             out2 = self.queryGraph(gIn, item, search=URIRef(f"{self.prefixes['mrs']}value"))
             if out2:
-                vals["value"] = str(out2[0])
+                vals["value"] = [val.strip() for val in str(out2[0]).split(",") if val.strip()] if name.endswith("-list") else str(out2[0])
             self._hasTags(gIn, item, vals, False, vswParams)
 
     def _recordMapping(self, subnet, returnout, mappingKey, subKey, val=""):
@@ -778,7 +803,14 @@ class PolicyService(RDFHelper, Timing, BWService):
     def recordDeltaStates(self):
         """Record delta states in activeDeltas output"""
         changed = False
+        hostqos = {}
         for dbout in self.dbI.get("deltatimestates", limit=100, orderby=["insertdate", "DESC"]):
+            if dbout["uuidtype"] == "hostqos":
+                # Newest first: keep the first report per class, host and port.
+                hostqos.setdefault(dbout["uuid"], {}).setdefault(dbout["hostname"], {}).setdefault(dbout["hostport"], dbout["uuidstate"])
+                changed = True
+                self.dbI.delete("deltatimestates", [["id", dbout["id"]]])
+                continue
             hostEntry = self.newActive["output"].get(dbout["uuidtype"], {}).get(dbout["uuid"], {}).get(dbout["hostname"], {})
             for port in self._deltaStatePorts(hostEntry, dbout["hostname"], dbout["hostport"]):
                 actEntry = hostEntry[port]
@@ -789,8 +821,29 @@ class PolicyService(RDFHelper, Timing, BWService):
                     actEntry["hasService"]["_params"]["networkstatus"] = dbout["uuidstate"]
             changed = True
             self.dbI.delete("deltatimestates", [["id", dbout["id"]]])
+        self._hostQoSStates(hostqos)
         self.topLevelDeltaState()
         return changed
+
+    def _hostQoSStates(self, reports):
+        """Keep per-host host QoS states (previous run plus new reports) for the NICs that carry each class now, and roll them up into networkstatus."""
+        output = self.newActive["output"]
+        oldConf = self.currentActive.get("output", {}).get("hostqos", {})
+        state = hostsState(self.hosts, output, getUTCnow())
+        for cls in activeClasses(state, 0, NO_END):
+            params = output["hostqos"][cls["uri"]][cls["scope"]][ITEM].setdefault("_params", {})
+            states = copy.deepcopy(oldConf.get(cls["uri"], {}).get(cls["scope"], {}).get(ITEM, {}).get("_params", {}).get("hoststates", {}))
+            for host, ports in reports.get(cls["uri"], {}).items():
+                states.setdefault(host, {}).update(ports)
+            # A range that moved away from a NIC must not keep its old state in the roll-up.
+            placed = classShares(state, cls, None if cls["scope"] == SITE_SCOPE else cls["scope"])
+            params["hoststates"] = {}
+            for host, ports in states.items():
+                for port, val in ports.items():
+                    if (host, port) in placed:
+                        params["hoststates"].setdefault(host, {})[port] = val
+            if params["hoststates"]:
+                params["networkstatus"] = self.identifyglobalstate([val for ports in params["hoststates"].values() for val in ports.values()])
 
     def generateActiveConfigDict(self, currentGraph, usedIPs, usedVLANs):
         """Generate new config from parser model."""
@@ -918,7 +971,7 @@ class PolicyService(RDFHelper, Timing, BWService):
                 int(override["endtimestamp"]),
             )
             args = ()
-            for key in ["singleport", "kube", "rst", "vsw"]:
+            for key in ["singleport", "kube", "rst", "vsw", "hostqos"]:
                 if instanceid in newconf.get(key, {}):
                     args = (key, instanceid)
                     break

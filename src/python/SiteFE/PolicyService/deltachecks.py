@@ -12,6 +12,8 @@ import itertools
 from pprint import pprint
 
 from deepdiff import DeepDiff
+from SiteFE.Intents.hostqos import activeClasses, checkActiveClass, hostsState, nicShares, withoutStates
+from SiteFE.Intents.models import IntentError
 from SiteRMLibs.BWService import BWService
 from SiteRMLibs.CustomExceptions import (
     NoOptionError,
@@ -336,6 +338,31 @@ class ConflictChecker(Timing, BWService):
         self.logger.info(f"Total used BW on {hostname} {portName}: {usedBW} Mbps")
         return usedBW
 
+    def _hostQoSUsed(self, polcls, hostname, intf, connItems, oldConfig):
+        """Return Mbit/s that active host QoS classes commit on a host NIC during the connection lifetime"""
+        timings = self._getTimings(connItems)
+        state = hostsState(polcls.hosts, oldConfig, getUTCnow())
+        return nicShares(state, activeClasses(state, timings["start"], timings["end"])).get((hostname, intf), 0)
+
+    def checkhostqos(self, cls, items, oldConfig, newConfig, newDelta=False):
+        """Check new and modified host QoS classes one by one against the rest of the new config, as the hostqos intent resolver does"""
+        state = hostsState(cls.hosts, {**newConfig, "hostqos": {}}, getUTCnow())
+        # Stored classes carry Agent states a fresh parse does not have; they must not make a class look modified.
+        oldRequests = {"hostqos": {uri: withoutStates(entry) for uri, entry in oldConfig.get("hostqos", {}).items()}}
+        pending = []
+        for connID, connItems in items.items():
+            self.newid = connID
+            if self._isModify(oldRequests, withoutStates(connItems), newDelta) == "unchanged":
+                state.active["hostqos"][connID] = connItems
+            else:
+                pending.append(connID)
+        for connID in pending:
+            try:
+                checkActiveClass(state, connID, items[connID])
+            except IntentError as ex:
+                raise OverlapException(f"Host QoS {connID}: {ex.detail}") from ex
+            state.active["hostqos"][connID] = items[connID]
+
     def _checkRemainingBandwidth(self, polcls, hostname, hostitems, connItems, oldConfig):
         """Check Remaining Bandwidth on device ports"""
         allPortIPs = self._getVlanIPs(hostitems, bwstats=True)
@@ -347,6 +374,7 @@ class ConflictChecker(Timing, BWService):
                 if not maxHostBW:
                     continue
                 usedBW = self._bwOverlapCalculation(hostname, portIP["interface"], connItems, oldConfig)
+                usedBW += self._hostQoSUsed(polcls, hostname, portIP["interface"], connItems, oldConfig)
                 remainingBW = int(maxHostBW) - portIP.get("bandwidth", 0) - usedBW
                 self.logger.debug(f"BW on {hostname} {portIP['interface']} after applying new delta. Max: {maxHostBW}, Used: {usedBW}, Remaining: {remainingBW} Mbps")
                 if remainingBW < 0:
@@ -663,6 +691,8 @@ class ConflictChecker(Timing, BWService):
                 self.checkvsw(cls, ditems, oldConfig, newDelta)
             elif dkey == "rst":
                 self.checkrst(cls, ditems, oldConfig, newDelta)
+            elif dkey == "hostqos":
+                self.checkhostqos(cls, ditems, oldConfig, newConfig, newDelta)
         return False
 
     def checkActiveConfig(self, activeConfig):
@@ -681,6 +711,10 @@ class ConflictChecker(Timing, BWService):
                     # A leftover mapping makes LookUpService re-add the subnet and PolicyService re-create it.
                     for hostmap in newconf.get("SubnetMapping", {}).values():
                         hostmap.get("providesSubnet", {}).pop(subnet, None)
+        for uri, entry in activeConfig.get("hostqos", {}).items():
+            if self._ended(entry):
+                cleaned.append(uri)
+                newconf["hostqos"].pop(uri, None)
         # RST Cleanup
         for rkey, rval in {
             "providesRoute": "RoutingMapping",

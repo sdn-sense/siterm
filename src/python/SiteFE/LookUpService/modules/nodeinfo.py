@@ -106,6 +106,8 @@ class NodeInfo:
         """Define node information."""
         self.hosts[nodeDict["hostname"]] = []
         hosturi = self._addNode(hostname=nodeDict["hostname"])
+        if not nodeDict.get("hostinfo", {}).get("Summary", {}).get("config", {}).get("agent", {}).get("noqos"):
+            self._addHostQoSService(hostname=nodeDict["hostname"])
         # Add Node metadata information
         self._addNodeMetadata(hostname=nodeDict["hostname"], nodeDict=nodeDict)
 

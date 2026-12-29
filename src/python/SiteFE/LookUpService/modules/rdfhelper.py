@@ -653,6 +653,14 @@ class RDFHelper:
             self._addNetworkAddress(rst, "private_asn", str(kwargs["private_asn"]))
         return rst
 
+    def _addHostQoSService(self, hostname=None):
+        """Add the site (hostname None) or host hostqos service and return its URI"""
+        svc = f":{hostname}:service+hostqos" if hostname else ":service+hostqos"
+        self.addToGraph(["site", f":{hostname}"] if hostname else ["site"], ["nml", "hasService"], ["site", svc])
+        self.addToGraph(["site", svc], ["rdf", "type"], ["nml", "Service"])
+        self.addToGraph(["site", svc], ["mrs", "type"], ["hostqos"])
+        return svc
+
     def _addL3BGPMP(self, **kwargs):
         """Add L3 VPN Definition to Model"""
         # Service Definition for L3

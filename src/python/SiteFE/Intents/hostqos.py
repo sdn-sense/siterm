@@ -3,6 +3,7 @@
 """Host QoS intents: place IP ranges on host NICs, split bandwidth per NIC and resolve requests."""
 
 import ipaddress
+from dataclasses import replace
 from typing import Any
 
 from SiteFE.Intents.network import (
@@ -21,9 +22,14 @@ from SiteFE.Intents.resolver import _err, _rfc3339, _schedule
 from SiteRMLibs.BWService import BWService
 from SiteRMLibs.DefaultParams import SERVICE_DOWN_TIMEOUT
 
-# activeDeltas output["hostqos"][<class uri>][<scope>][ITEM]; scope is SITE_SCOPE or a hostname.
+# activeDeltas output["hostqos"][<class uri>] = {"_params": {...}, <scope>: {ITEM: {...}}}; scope is SITE_SCOPE or a hostname.
 SITE_SCOPE = "site"
 ITEM = "qos"
+
+
+def hostsState(hosts: dict, active: dict, now: int) -> SiteState:
+    """Return a SiteState with only hosts and the active config: enough for placement, shares and host QoS checks."""
+    return SiteState("", {}, {}, hosts, {}, active, now)
 
 
 def _net(value) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
@@ -119,8 +125,18 @@ def _rate(svc: dict, key: str) -> int:
         return 0  # malformed reservation data must not break the resolver
 
 
+def _prefixes(item: dict) -> list[str]:
+    """Return the valid prefixes of a parsed class from its hasNetworkAddress *-prefix-list values."""
+    out = []
+    for key, addr in _dict(item.get("hasNetworkAddress")).items():
+        values = _dict(addr).get("value")
+        if str(key).endswith("-prefix-list"):
+            out.extend(str(val) for val in (values if isinstance(values, list) else [values]) if _net(val))
+    return out
+
+
 def activeClasses(state: SiteState, start: int, end: int, skip: str | None = None) -> list[dict]:
-    """Return active host QoS classes overlapping start..end as {uri, scope, prefixes, commit_mbps, max_mbps}; skip drops URIs containing it."""
+    """Return active host QoS classes overlapping start..end as {uri, name, scope, prefixes, commit_mbps, max_mbps, start, end}; skip drops URIs containing it."""
     out = []
     for uri, entry in _dict(state.active.get("hostqos")).items():
         if skip and skip in str(uri):
@@ -133,9 +149,19 @@ def activeClasses(state: SiteState, start: int, end: int, skip: str | None = Non
             if lo >= end or hi <= start:
                 continue
             svc = _dict(item.get("hasService"))
-            prefixes = [str(val) for val in item.get("prefixes") or [] if _net(val)]
             commit = _rate(svc, "reservableCapacity")
-            out.append({"uri": str(uri), "scope": scope, "prefixes": prefixes, "commit_mbps": commit, "max_mbps": max(commit, _rate(svc, "maximumCapacity"))})
+            out.append(
+                {
+                    "uri": str(uri),
+                    "name": str(item.get("name") or str(uri).rsplit("+", 1)[-1]),
+                    "scope": scope,
+                    "prefixes": _prefixes(item),
+                    "commit_mbps": commit,
+                    "max_mbps": max(commit, _rate(svc, "maximumCapacity")),
+                    "start": lo,
+                    "end": hi,
+                }
+            )
     return out
 
 
@@ -212,6 +238,22 @@ def resolveHostQoS(state: SiteState, intent: dict, skip: str | None = None) -> d
         "classes": classesOut,
         "_internal": {"start": start, "end": end, "classes": intent["classes"]},
     }
+
+
+def withoutStates(value: Any) -> Any:
+    """Return value without the runtime keys hoststates and networkstatus, recursively."""
+    if isinstance(value, dict):
+        return {key: withoutStates(val) for key, val in value.items() if key not in ("hoststates", "networkstatus")}
+    return value
+
+
+def checkActiveClass(state: SiteState, uri: str, entry: dict) -> None:
+    """Raise IntentError when a parsed class (from a local or SENSE-O delta) does not fit next to state.active; checks it as the resolver checks an intent."""
+    for cls in activeClasses(replace(state, active={"hostqos": {uri: entry}}), 0, NO_END):
+        if not cls["prefixes"]:
+            raise _err(422, "range-not-found", "Range not found", "/classes/0/prefixes", f"{uri} has no IP prefixes")
+        intent = {"host": None if cls["scope"] == SITE_SCOPE else cls["scope"], "schedule": {"start": cls["start"], "end": cls["end"]}, "classes": [cls]}
+        resolveHostQoS(state, intent, skip=uri)
 
 
 def pinnedHostQoS(resolved: dict, start: int, end: int) -> dict:

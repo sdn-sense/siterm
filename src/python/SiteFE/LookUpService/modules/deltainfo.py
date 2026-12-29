@@ -292,3 +292,28 @@ class DeltaInfo:
         # Routing Service Info
         self.addRouteTables()
         self.addRoutes()
+        self.addHostQoSInfo()
+
+    def addHostQoSInfo(self):
+        """Add host QoS classes from the active config under their site or host hostqos service"""
+        for bwuri, entry in self.activeDeltas.get("output", {}).get("hostqos", {}).items():
+            for scope, val in entry.items():
+                item = val.get("qos") if scope != "_params" and isinstance(val, dict) else None
+                if not item:
+                    continue
+                svc = self._addHostQoSService(hostname=None if scope == "site" else scope)
+                self.addToGraph(["site", svc], ["nml", "hasService"], ["site", bwuri])
+                self.addToGraph(["site", bwuri], ["rdf", "type"], ["mrs", "BandwidthService"])
+                if item.get("name"):
+                    self.setToGraph(["site", bwuri], ["nml", "name"], [item["name"]])
+                self._addBandwidthServiceParams(**{**item.get("hasService", {}), "bwuri": bwuri})
+                # Tag, lifetime and network status
+                self._addParams(item, bwuri)
+                for addrtype, addr in item.get("hasNetworkAddress", {}).items():
+                    values = addr.get("value") or []
+                    if not addr.get("uri") or not values:
+                        continue
+                    self.addToGraph(["site", bwuri], ["mrs", "hasNetworkAddress"], ["site", addr["uri"]])
+                    self.addToGraph(["site", addr["uri"]], ["rdf", "type"], ["mrs", "NetworkAddress"])
+                    self.setToGraph(["site", addr["uri"]], ["mrs", "type"], [addrtype])
+                    self.setToGraph(["site", addr["uri"]], ["mrs", "value"], [",".join(values) if isinstance(values, list) else str(values)])
