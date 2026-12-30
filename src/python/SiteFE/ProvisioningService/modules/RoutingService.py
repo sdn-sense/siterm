@@ -26,13 +26,9 @@ def dictCompare(inDict, oldDict):
         return eqval
     for key, val in oldDict.items():
         if isinstance(val, dict):
-            eqval = dictCompare(inDict.setdefault(key, {}), val)
-            if not inDict[key]:
-                # if it is empty after back from loop, delete
-                del inDict[key]
-            # If val has state and it is absent, delete inDictKey also
-            if "state" in val and val["state"] == "absent":
-                # Means everything already below is absent
+            eqval = dictCompare(inDict.setdefault(key, {}), val) or eqval
+            # Drop the key if it came back empty or the running subtree is already absent
+            if not inDict[key] or val.get("state") == "absent":
                 del inDict[key]
             continue
         if val == "present" and key not in inDict.keys():
