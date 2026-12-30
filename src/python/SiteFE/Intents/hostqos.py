@@ -20,7 +20,7 @@ from SiteFE.Intents.network import (
     ipEntries,
     nodeType,
     placePrefix,
-    prefixDevice,
+    prefixMatches,
     qosEnforced,
     qosHosts,
     usedBandwidth,
@@ -42,7 +42,8 @@ def hostShares(state: SiteState, hostname: str) -> list[dict]:
                 continue
             byDevice = {}
             for prefix in share["prefixes"]:
-                byDevice.setdefault(prefixDevice(state, host, intf, prefix), []).append(prefix)
+                for device, match in prefixMatches(state, host, intf, prefix):
+                    byDevice.setdefault(device, set()).add(match)
             # One class leaving through several devices of one NIC: each device gets an even part of the NIC share.
             parts = len(byDevice)
             for device, prefixes in sorted(byDevice.items()):
@@ -54,7 +55,7 @@ def hostShares(state: SiteState, hostname: str) -> list[dict]:
                         "device": device,
                         "commit": share["commit"] // parts,
                         "max": share["max"] // parts,
-                        "prefixes": prefixes,
+                        "prefixes": sorted(prefixes),
                         "state": reported.get(intf, ""),
                     }
                 )
@@ -102,7 +103,10 @@ def resolveHostQoS(state: SiteState, intent: dict) -> dict:
         shares = classShares(state, cls, intent["host"])
         for nic, share in shares.items():
             asked[nic] = asked.get(nic, 0) + share["commit"]
-        placement = [{"node": host, "port": intf, **share} for (host, intf), share in sorted(shares.items())]
+        placement = [
+            {"node": host, "port": intf, **share, "prefixes": sorted({match for prefix in share["prefixes"] for _, match in prefixMatches(state, host, intf, prefix)})}
+            for (host, intf), share in sorted(shares.items())
+        ]
         classesOut.append({"name": cls["name"], "prefixes": cls["prefixes"], "commit": cls["commit_mbps"], "max": cls["max_mbps"], "unit": "mbps", "placement": placement})
     for (host, intf), need in sorted(asked.items()):
         cap, used = capacity(state, host, intf), usedBandwidth(state, host, intf, start, end)
