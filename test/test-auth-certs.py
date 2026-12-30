@@ -36,7 +36,7 @@ def _name(*rdns):
 
 def _cert(subject, issuer, key, signkey, isca):
     """Create a certificate for subject/key signed by issuer/signkey."""
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     return (
         x509.CertificateBuilder()
         .subject_name(subject)
@@ -159,8 +159,6 @@ class DNAuthorizationTest(unittest.TestCase):
         with mock.patch.object(handler, "loadAuthorized"), self.assertRaises(IssuesWithAuth):
             handler.checkAuthorized({"fullDN": EXACTDN})
 
-    # Known bug at HEAD: loadAuthorized never clears allowedWCerts, so a removed AUTH_RE user stays authorized until restart. Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_removed_wildcard_user_revoked_on_reload(self):
         """An AUTH_RE user removed from the site config loses access at the next reload (#490, #496)."""
         handler = _handler(_gitconf(authre={"robots": {"full_dn": WILDDN, "permissions": "r"}}))

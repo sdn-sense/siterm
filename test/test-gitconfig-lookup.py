@@ -97,7 +97,8 @@ class GitConfigAccessTest(unittest.TestCase):
 class GitConfigVlanRangeTest(unittest.TestCase):
     """vlan_range strings become int lists for devices and ports (#223, #238, b064ef7, #762, 8c0e57b, #763, 96cd733)."""
 
-    def _generate(self, swconf):
+    @staticmethod
+    def _generate(swconf):
         """Run VLAN list generation for one switch and return its section."""
         conf = _config({SW: swconf})
         conf._GitConfig__generatevlaniplists()
@@ -167,15 +168,11 @@ class GitConfigIPListTest(unittest.TestCase):
         conf.generateIPList(SW, "vlan_range", "1,2")
         self.assertEqual(conf.config["MAIN"][SW], {"vlan_range": "1,2"})
 
-    # Known bug at HEAD: "10.0.0.0/24, 10.0.1.0/24" -> -list keeps " 10.0.1.0/24", which ip_network rejects. Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_string_input_strips_spaces(self):
         """Spaces after commas are not kept in the pool entries (#223)."""
         out = self._generate("10.0.0.0/24, 10.0.1.0/24")
         self.assertEqual(sorted(out[f"{self.KEY}-list"]), ["10.0.0.0/24", "10.0.1.0/24"])
 
-    # Known bug at HEAD: [] -> AttributeError ('list' object has no attribute 'split'). Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_empty_list_input(self):
         """An empty yaml list gives an empty pool instead of raising (#461)."""
         out = self._generate([])

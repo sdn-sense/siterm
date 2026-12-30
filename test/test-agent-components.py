@@ -97,8 +97,6 @@ def _popen(out, returncode=0):
 class RoutingRulesTest(unittest.TestCase):
     """Rules keeps per-rule lists aligned and ip rule output parses once per line."""
 
-    # Known bug at HEAD: _add_iprange appends twice for "all" and CIDR rules (3 rules -> 5 rule_ip_table entries). Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_iprange_table_aligned_with_rules(self):
         """rule_ip_table has one entry per rule and lookup_iprange finds the matching rule (#877, fa52001)."""
         rules = Rules(SimpleNamespace(findOverlapsRange=_overlaps))
@@ -281,8 +279,6 @@ class NetInfoNetmaskTest(unittest.TestCase):
             with self.subTest(mask=mask):
                 self.assertEqual(ipv6_netmask_to_prefix_length(mask), expected)
 
-    # Known bug at HEAD: expand_ipv6("ffff:ffff:ffff:ffff::") returns 10 groups (trailing "::" splits into two empty parts). Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_expand_ipv6_full_form(self):
         """expand_ipv6 returns the 8-group full form (#598, 11e26d8)."""
         self.assertEqual(expand_ipv6("ffff:ffff:ffff:ffff::"), "ffff:ffff:ffff:ffff:0000:0000:0000:0000")
@@ -301,7 +297,8 @@ class NetInfoConfigTest(unittest.TestCase):
         netinfo.config = FakeConfig({"agent": {"interfaces": ["eth0"], "hostname": HOST}, "eth0": base})
         return netinfo
 
-    def _getconfig(self, netinfo, speed=10000):
+    @staticmethod
+    def _getconfig(netinfo, speed=10000):
         """Run _getconfig at the given port speed and return the eth0 entry."""
         with mock.patch(f"{NETINFO}.getInterfaceSpeed", return_value=speed), mock.patch.object(NetInfo, "bwCalculatereservableServer", return_value=0):
             return netinfo._getconfig()["eth0"]
@@ -318,8 +315,6 @@ class NetInfoConfigTest(unittest.TestCase):
         self.assertEqual(out["bwParams"]["portSpeed"], 25000)
         self.assertEqual(out["bwParams"]["maximumCapacity"], 24000)
 
-    # Known bug at HEAD: reservedCapacity 2000 on a 1000 Mb/s port gives maximumCapacity -1000 (clamp from 4b61560 was lost). Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_maximum_capacity_not_negative(self):
         """maximumCapacity is clamped to 0 when reservedCapacity exceeds port speed (#663, 4b61560)."""
         out = self._getconfig(self._netinfo({"bwParams": {"reservedCapacity": 2000}}), speed=1000)
@@ -396,7 +391,8 @@ class KubeInfoTest(unittest.TestCase):
 class HostHelpersTest(unittest.TestCase):
     """Interface speed, interface IPs and neighbour table parsing."""
 
-    def _speed(self, slaves, speeds):
+    @staticmethod
+    def _speed(slaves, speeds):
         """getInterfaceSpeed with bonding/slaves content (None = no file) and per-slave speed output (Exception = failure)."""
 
         def _cmd(command):

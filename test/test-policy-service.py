@@ -336,7 +336,8 @@ class GetUTCnowTest(unittest.TestCase):
 class CommittingTest(unittest.TestCase):
     """StateMachine.committing waits for activating deltas before committing new ones."""
 
-    def _run(self, activating):
+    @staticmethod
+    def _run(activating):
         """Run committing() with the given activating deltas and return the result and patched calls."""
         committing = [{"uid": "d1", "state": "committing"}, {"uid": "d2", "state": "committing"}]
         dbObj = mock.MagicMock()

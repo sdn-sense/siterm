@@ -272,8 +272,6 @@ class DictHelpersTest(unittest.TestCase):
         with self.assertRaises(WrongInputError):
             delete("text", "t")
 
-    # Known bug at HEAD: delete({"a": 1}, "b") raises UnboundLocalError (the dict branch logs tmpList). Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_delete_missing_dict_key(self):
         """Deleting a missing dict key returns an unchanged copy."""
         self.assertEqual(delete({"a": 1}, "b"), {"a": 1})

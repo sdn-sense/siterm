@@ -173,7 +173,7 @@ class TempDirTest(unittest.TestCase):
     def test_timedhourcheck_old_and_garbage_stamp(self):
         """An expired or unparsable timestamp means run now, not a crash or a permanent skip."""
         lockfile = os.path.join(self._tmp.name, "siterm-timed-lock-unittest")
-        old = datetime.datetime.now(datetime.timezone.utc).astimezone() - datetime.timedelta(hours=2)
+        old = datetime.datetime.now(datetime.UTC).astimezone() - datetime.timedelta(hours=2)
         with open(lockfile, "w", encoding="utf-8") as fd:
             fd.write(old.strftime("%Y-%m-%d %H:%M:%S"))
         self.assertFalse(timedhourcheck("unittest"))

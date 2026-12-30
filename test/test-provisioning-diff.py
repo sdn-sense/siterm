@@ -92,8 +92,6 @@ class RoutingDictCompareTest(unittest.TestCase):
         self.assertTrue(rsmod.dictCompare(new, {"ipv6": {"2001:db8::/64": {"sense-a-mapin": "present", "sense-b-mapin": "present"}}}))
         self.assertEqual(new["ipv6"]["2001:db8::/64"]["sense-b-mapin"], "absent")
 
-    # Known bug at HEAD: dictCompare({}, {"2001:db8::/64": "present", "zz": {"x": "absent"}}) returns False though the prefix was set absent. Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_difference_independent_of_key_order(self):
         """A difference found before a later nested key is still reported (#136, #340)."""
         for running in (
@@ -104,8 +102,6 @@ class RoutingDictCompareTest(unittest.TestCase):
                 new = {}
                 self.assertTrue(rsmod.dictCompare(new, running))
 
-    # Known bug at HEAD: dictCompare({}, {"x": {"state": "absent"}}) raises KeyError('x') (key deleted twice). Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_absent_subtree_no_keyerror(self):
         """An already absent running subtree is dropped without raising (#136, #340)."""
         new = {}

@@ -101,7 +101,8 @@ class TimeOverlapTest(unittest.TestCase):
 class VlanReuseTest(unittest.TestCase):
     """Same VLAN on the same device is rejected only when windows overlap."""
 
-    def _old(self, start, end, port="Ethernet1/1", ipv4=None):
+    @staticmethod
+    def _old(start, end, port="Ethernet1/1", ipv4=None):
         """Old config with one vsw delta on the given port and window."""
         return {"vsw": {"old": _conn(start, end, {SW: {port: _port(vlan=1500, ipv4=ipv4)}})}}
 
@@ -152,7 +153,8 @@ class ModifyAndEndTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def _hosts(self, vlan=1500):
+    @staticmethod
+    def _hosts(vlan=1500):
         """Host items requesting the given VLAN on Ethernet1/1."""
         return {SW: {"Ethernet1/1": _port(vlan=vlan)}}
 
@@ -199,7 +201,8 @@ class ModifyAndEndTest(unittest.TestCase):
 class VlanInRangeTest(unittest.TestCase):
     """_checkVlanInRange uses agent interface ranges for hosts and port-over-device ranges for switches."""
 
-    def _polcls(self):
+    @staticmethod
+    def _polcls():
         """Policy class stub with switch VLAN ranges and one agent host."""
         raw = {SW: {"vlan_range_list": [1500, 1501], "ports": {"Ethernet1/1": {"vlan_range_list": [3000]}, "Ethernet2/1": {}}}}
         hosts = {DTN: {"hostinfo": {"NetInfo": {"interfaces": {"eth0": {"vlan_range_list": [100, 101]}, "eth1": {}}}}}}
@@ -450,13 +453,15 @@ class RSTOverlapTest(unittest.TestCase):
 class RemainingBandwidthTest(unittest.TestCase):
     """Bandwidth of time-overlapping deltas on the same port counts against the port capacity."""
 
-    def _polcls(self, hostcap=1000, switchbw=None):
+    @staticmethod
+    def _polcls(hostcap=1000, switchbw=None):
         """Policy class stub with a host capacity and optional switch port bandwidth."""
         hosts = {DTN: {"hostinfo": {"NetInfo": {"interfaces": {"eth0": {"bwParams": {"maximumCapacity": hostcap}}}}}}}
         switch = SimpleNamespace(getSwitchPort=lambda _host, _port: {"bandwidth": switchbw} if switchbw else {})
         return SimpleNamespace(hosts=hosts, switch=switch)
 
-    def _old(self, start, end, host=DTN, port="eth0", **kwargs):
+    @staticmethod
+    def _old(start, end, host=DTN, port="eth0", **kwargs):
         """Old config with one vsw delta on the given host, port and window."""
         return {"vsw": {"old": _conn(start, end, {host: {port: _port(vlan=1500, **kwargs)}})}}
 
@@ -490,8 +495,6 @@ class RemainingBandwidthTest(unittest.TestCase):
             cc._checkRemainingBandwidth(self._polcls(switchbw=1000), SW, new[SW], new, old)
         cc._checkRemainingBandwidth(self._polcls(switchbw=1100), SW, new[SW], new, old)
 
-    # Known bug at HEAD: old delta port without a capped hasService, same host/port, overlapping -> KeyError 'bandwidth' in the debug log line. Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_old_port_without_bandwidth(self):
         """An overlapping old delta port with no capped service adds 0 used bandwidth instead of failing (#958, 4264841)."""
         cc = _checker()

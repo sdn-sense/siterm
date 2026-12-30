@@ -39,8 +39,6 @@ class ConvertToRateTest(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "Unknown input rate"):
             BWService.convertToRate({"reservableCapacity": 10, "unit": "furlongs"})
 
-    # Known bug at HEAD: 500000 bps -> (500, "bit"); 500000 // 1000 is kbit. Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_sub_mbps_bps_unit(self):
         """A sub-Mbps bps request keeps its magnitude: 500000 bps is 500 kbit."""
         self.assertEqual(BWService.convertToRate({"reservableCapacity": 500000, "unit": "bps"}), (500, "kbit"))
@@ -64,8 +62,6 @@ class ConvertForBWServiceTest(unittest.TestCase):
             with self.subTest(params=params):
                 self.assertEqual(svc.convertForBWService(params), expected)
 
-    # Known bug at HEAD: {"minCapacity": "10", "unit": "gbps"} returns "10" repeated 1000 times. Remove the decorator once fixed.
-    @unittest.expectedFailure
     def test_string_gbps(self):
         """A string capacity (as in the documented example input) still converts numerically."""
         self.assertEqual(int(_service().convertForBWService({"minCapacity": "10", "unit": "gbps"})), 10000)
