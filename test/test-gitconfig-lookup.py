@@ -57,6 +57,7 @@ class GitConfigAccessTest(unittest.TestCase):
     """configparser-like accessors on the MAIN dict (5ffbdbe, #360, af9fc19, #745, 493e4ea)."""
 
     def setUp(self):
+        """Config with one switch section."""
         self.conf = _config({SW: {"a": 1, "allvlans": False}})
 
     def test_get_default(self):
@@ -97,6 +98,7 @@ class GitConfigVlanRangeTest(unittest.TestCase):
     """vlan_range strings become int lists for devices and ports (#223, #238, b064ef7, #762, 8c0e57b, #763, 96cd733)."""
 
     def _generate(self, swconf):
+        """Run VLAN list generation for one switch and return its section."""
         conf = _config({SW: swconf})
         conf._GitConfig__generatevlaniplists()
         return conf.config["MAIN"][SW]
@@ -118,7 +120,7 @@ class GitConfigVlanRangeTest(unittest.TestCase):
         """A reversed or zero-width range is a configuration error (b064ef7)."""
         conf = _config({})
         for value in ["3610-3600", "3600-3600"]:
-            with self.subTest(value=value), self.assertRaises(Exception):
+            with self.subTest(value=value), self.assertRaisesRegex(Exception, "Vlan Range equal or lower"):
                 conf._GitConfig__genVlansRange(value)
 
     def test_port_lists_and_union(self):
@@ -143,6 +145,7 @@ class GitConfigIPListTest(unittest.TestCase):
     KEY = "ipv4-address-pool"
 
     def _generate(self, value):
+        """Run IP list generation for one switch and return its section."""
         conf = _config({SW: {self.KEY: value}})
         conf.generateIPList(SW, self.KEY, value)
         return conf.config["MAIN"][SW]
@@ -247,6 +250,7 @@ class RDFIPHelpersTest(unittest.TestCase):
     """IP address keys and values written into the model (#318, #362, #327, #325, #481, d697445, #748, dca984f)."""
 
     def setUp(self):
+        """RDFHelper that records graph writes instead of building a model."""
         self.helper = RDFHelper.__new__(RDFHelper)
         self.helper.logger = mock.MagicMock()
         self.helper.URIs = {"vlans": {}, "ips": {}}
@@ -285,6 +289,7 @@ class RDFIPHelpersTest(unittest.TestCase):
         self.assertEqual(self.helper.generateKey(5, "x"), "5")
 
     def _types(self):
+        """mrs:type values written to the graph."""
         return [obj[0] for _sub, pred, obj in self.added if pred == ["mrs", "type"]]
 
     def test_delta_ip_unknown_uri(self):

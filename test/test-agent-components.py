@@ -59,6 +59,7 @@ class FakeConfig:
     """Minimal stand-in for the agent GitConfig object."""
 
     def __init__(self, data):
+        """Store the MAIN section the fake config serves."""
         self.data = data
         self.config = {"MAIN": data}
 
@@ -124,6 +125,7 @@ class RulerComparisonTest(unittest.TestCase):
 
     @staticmethod
     def _ruler():
+        """Ruler with only the state activeComparison/activeEnsure need."""
         ruler = Ruler.__new__(Ruler)
         ruler.logger = mock.MagicMock()
         ruler.hostname = HOST
@@ -191,6 +193,7 @@ class VInterfacesTest(unittest.TestCase):
 
     @staticmethod
     def _vintf():
+        """VInterfaces with a mock logger and no host access."""
         vintf = VInterfaces.__new__(VInterfaces)
         vintf.hostname = HOST
         vintf.sitename = "T0_TEST"
@@ -290,6 +293,7 @@ class NetInfoConfigTest(unittest.TestCase):
 
     @staticmethod
     def _netinfo(intfconf):
+        """NetInfo wired to a fake config for one interface."""
         netinfo = NetInfo.__new__(NetInfo)
         netinfo.logger = mock.MagicMock()
         base = {"vlan_range": "3600-3601", "vlan_range_list": [3600, 3601], "shared": False, "bwParams": {}}
@@ -298,6 +302,7 @@ class NetInfoConfigTest(unittest.TestCase):
         return netinfo
 
     def _getconfig(self, netinfo, speed=10000):
+        """Run _getconfig at the given port speed and return the eth0 entry."""
         with mock.patch(f"{NETINFO}.getInterfaceSpeed", return_value=speed), mock.patch.object(NetInfo, "bwCalculatereservableServer", return_value=0):
             return netinfo._getconfig()["eth0"]
 
@@ -326,6 +331,7 @@ class NetInfoPostProcessTest(unittest.TestCase):
 
     @staticmethod
     def _netinfo():
+        """NetInfo with a mock logger and empty error counters."""
         netinfo = NetInfo.__new__(NetInfo)
         netinfo.logger = mock.MagicMock()
         netinfo.config = FakeConfig({"agent": {"hostname": HOST}})
@@ -358,6 +364,7 @@ class NetInfoPostProcessTest(unittest.TestCase):
         data = {"NetInfo": {"interfaces": {"eth0": intf}}}
 
         def _active():
+            """Active deltas that use VLAN 3600 on this host."""
             netinfo.activeDeltas = {"output": {"usedVLANs": {"deltas": {HOST: [3600]}}}}
 
         with mock.patch.object(netinfo, "_getActive", side_effect=_active):
@@ -378,6 +385,7 @@ class KubeInfoTest(unittest.TestCase):
         kube.config = FakeConfig({"agent": {"interfaces": ["eth0"]}, "eth0": {"kubeLabels": {"isAlias": "sense.isalias"}}})
 
         def _labels(_hostname):
+            """Fill allLabels as the Kubernetes API would."""
             kube.allLabels = {"sense.isalias.eth0": "urn--ogf--network--x.org--2020--sw1--Eth1-1---conn"}
 
         with mock.patch.object(kube, "_getAllLabels", side_effect=_labels):
@@ -392,6 +400,7 @@ class HostHelpersTest(unittest.TestCase):
         """getInterfaceSpeed with bonding/slaves content (None = no file) and per-slave speed output (Exception = failure)."""
 
         def _cmd(command):
+            """Return or raise the canned result for the interface in the command path."""
             val = speeds[command.split("/")[4]]
             if isinstance(val, Exception):
                 raise val
@@ -440,6 +449,7 @@ class RapidPingTest(unittest.TestCase):
 
     @staticmethod
     def _run(requestdict, interfaces=()):
+        """Run RapidPing.main with commands patched and return the command mock."""
         ping = RapidPing.__new__(RapidPing)
         ping.requestdict = requestdict
         ping.outfiles = {"stdout": "out", "stderr": "err"}

@@ -112,12 +112,12 @@ class DBPasswordTest(unittest.TestCase):
 
     def test_accepted_and_url_escaped(self):
         """Allowed special characters survive the DB URL round trip."""
-        password = "Good-Pass_123@#%:!"
-        validateDBPassword(password)
-        env = {"MARIA_DB_PASSWORD": password, "MARIA_DB_USER": "siterm", "MARIA_DB_HOST": "db", "MARIA_DB_PORT": "3306", "MARIA_DB_DATABASE": "sitefe"}
+        candidate = "Good-Pass_123@#%:!"
+        validateDBPassword(candidate)
+        env = {"MARIA_DB_PASSWORD": candidate, "MARIA_DB_USER": "siterm", "MARIA_DB_HOST": "db", "MARIA_DB_PORT": "3306", "MARIA_DB_DATABASE": "sitefe"}
         with mock.patch.dict(os.environ, env, clear=True):
             url = make_url(buildDatabaseURL())
-        self.assertEqual((url.password, url.host, url.port, url.database), (password, "db", 3306, "sitefe"))
+        self.assertEqual((url.password, url.host, url.port, url.database), (candidate, "db", 3306, "sitefe"))
         with mock.patch.dict(os.environ, {"DATABASE_URL": "sqlite://"}, clear=True):
             self.assertEqual(buildDatabaseURL(), "sqlite://")
 
@@ -154,6 +154,7 @@ class DebugValidatorTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        """Load the FE default config once for all debug tests."""
         cls.conf = _feconfig()
         cls.debuggers = cls.conf.config["MAIN"]["debuggers"]
 
@@ -214,6 +215,7 @@ def _fakeconfig(values):
     """Config whose get raises NoSectionError/NoOptionError like GitConfig."""
 
     def _get(section, option):
+        """Return the option or raise like GitConfig.get."""
         if section not in values:
             raise NoSectionError(section)
         if option not in values[section]:

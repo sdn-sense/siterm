@@ -36,7 +36,7 @@ class ConvertToRateTest(unittest.TestCase):
 
     def test_unknown_unit_raises(self):
         """An unknown unit is an error, not a silent 0."""
-        with self.assertRaises(Exception):
+        with self.assertRaisesRegex(Exception, "Unknown input rate"):
             BWService.convertToRate({"reservableCapacity": 10, "unit": "furlongs"})
 
     # Known bug at HEAD: 500000 bps -> (500, "bit"); 500000 // 1000 is kbit. Remove the decorator once fixed.

@@ -135,7 +135,7 @@ class GenerateGroupNameTest(unittest.TestCase):
 
     def test_no_table_raises(self):
         """A non-empty config with no table+ segment raises, so applyIndvConfig skips the apply (#823, 46ad336)."""
-        with mock.patch("builtins.print"), self.assertRaises(Exception):
+        with mock.patch("builtins.print"), self.assertRaisesRegex(Exception, "Error while generating group name"):
             rsmod.RoutingService.generateGroupName({"neighbor": {"ipv6": {"x": {}}}}, "GRP1")
 
 
@@ -194,6 +194,7 @@ class CompareVswTest(unittest.TestCase):
 
     @staticmethod
     def _new(obj, interfaces):
+        """Set the new vsw config for u1 on sw1 and return its interface section."""
         obj.yamlconfuuid = {"vsw": {"u1": {"sw1": {"interface": interfaces}}}}
         return obj.yamlconfuuid["vsw"]["u1"]["sw1"]["interface"]
 

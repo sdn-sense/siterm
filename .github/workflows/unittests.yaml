@@ -1,7 +1,7 @@
 ---
 name: Unit tests
 
-on:  # yamllint disable-line rule:truthy
+on: # yamllint disable-line rule:truthy
   push: null
   pull_request: null
 
@@ -14,11 +14,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # actions/checkout v7.0.1
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
+      # actions/setup-python v7.1.0
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.13"
           cache: pip
@@ -33,7 +37,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libsnmp-dev libcurl4-openssl-dev libssh-dev
 
+      # GCC 15 defaults to C23, where easysnmp's old-style () prototypes
+      # no longer match its callback pointer types.
       - name: Install Python requirements
+        env:
+          CFLAGS: -std=gnu17
         run: |
           pip install -r requirements-sitefe.txt -r requirements-agent.txt
 
@@ -44,6 +52,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/src/python
         run: |
-          modules=$(ls test-*.py | sed 's/\.py$//' \
-            | grep -vx -e test-fe -e test-debug-iperf)
-          python -m unittest -v $modules
+          mapfile -t modules < <(find . -maxdepth 1 -name 'test-*.py' \
+            ! -name test-fe.py ! -name test-debug-iperf.py \
+            -printf '%f\n' | sed 's/\.py$//' | sort)
+          python -m unittest -v "${modules[@]}"

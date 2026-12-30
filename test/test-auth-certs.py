@@ -60,6 +60,7 @@ class CertChainTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        """Build a root -> intermediate -> leaf chain and a root-only store."""
         rootkey, interkey, leafkey = (ec.generate_private_key(ec.SECP256R1()) for _ in range(3))
         cls.rootname = _name((NameOID.COMMON_NAME, "Test Root CA"))
         cls.intername = _name((NameOID.COMMON_NAME, "Test Intermediate CA"))
@@ -172,6 +173,7 @@ class CertValidityTest(unittest.TestCase):
     """validateCertificate rejects incomplete, not-yet-valid and expired certificate info."""
 
     def setUp(self):
+        """Handler with one exact-DN user and valid certificate info."""
         self.handler = _handler(_gitconf({"u1": {"full_dn": EXACTDN, "permissions": "r"}}))
         now = getUTCnow()
         self.info = {"subject": "/CN=user1", "issuer": "/CN=Test CA", "fullDN": EXACTDN, "notBefore": now - 60, "notAfter": now + 3600}

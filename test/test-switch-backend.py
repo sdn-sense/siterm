@@ -8,6 +8,7 @@ import os
 import tempfile
 import unittest
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest import mock
 
 # Backends.parsers loads the startup config and Git config at import; stub them.
@@ -98,7 +99,7 @@ class VlanKeyTest(unittest.TestCase):
 class VlanPortsTest(unittest.TestCase):
     """Vlan interfaces from facts and the allvlans/all_vlan_range_list filter."""
 
-    INTERFACES = {"Vlan10": {}, "Vlan11": {}, "br0.20": {"tagged": ["x"]}, "bond0": {"tagged": ["y"]}, "eth0": {}, "eth1": {"tagged": []}}
+    INTERFACES: ClassVar[dict] = {"Vlan10": {}, "Vlan11": {}, "br0.20": {"tagged": ["x"]}, "bond0": {"tagged": ["y"]}, "eth0": {}, "eth1": {"tagged": []}}
 
     def test_getvlanports(self):
         """Vlan* names and tagged subinterfaces are vlan ports; untagged ports are not (#987, d378067)."""
@@ -124,11 +125,13 @@ class ReadFactsFileTest(unittest.TestCase):
     """Large facts handed back as a temp file are loaded and removed (4316703)."""
 
     def setUp(self):
+        """Create a temporary directory for facts files."""
         self.tmpdir = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(self.tmpdir.cleanup)
         self.plugin = _ansible()
 
     def _write(self, content):
+        """Write a facts file and return its path."""
         fname = os.path.join(self.tmpdir.name, "ansible_facts_x.json")
         with open(fname, "w", encoding="utf-8") as fd:
             fd.write(content)
@@ -154,9 +157,10 @@ class ReadFactsFileTest(unittest.TestCase):
 class ConfigParamsTest(unittest.TestCase):
     """getConfigParams merges device ports (dict_keys) with config ports (dict)."""
 
-    DEVICE = {"Ethernet1/1": {}, "Ethernet2/1": {}}
+    DEVICE: ClassVar[dict] = {"Ethernet1/1": {}, "Ethernet2/1": {}}
 
     def _params(self, swconf, output=None):
+        """Run getConfigParams for the given switch config and device output."""
         cls = SimpleNamespace(switches={"output": {SW: _facts(self.DEVICE)} if output is None else output}, plugin=AnsibleSwitch)
         return getConfigParams(_config({SW: swconf}), SW, cls)
 
@@ -251,13 +255,14 @@ class PortMappingVlanTest(unittest.TestCase):
 class MergeYamlAndSwitchTest(unittest.TestCase):
     """_mergeYamlAndSwitch decides which config/device ports reach the model."""
 
-    INTERFACES = {
+    INTERFACES: ClassVar[dict] = {
         "Ethernet2/1": {"switchport": "no", "operstatus": "up"},
         "Ethernet3/1": {"switchport": "yes", "operstatus": "up"},
         "Ethernet4/1": {"switchport": "yes", "operstatus": "connected"},
     }
 
     def _merge(self, allports):
+        """Run _mergeYamlAndSwitch with allports set and return the switch."""
         main = {
             SW: {
                 "allports": allports,
@@ -274,6 +279,7 @@ class MergeYamlAndSwitchTest(unittest.TestCase):
 
     @staticmethod
     def _notSwitchportWarnings(sw):
+        """Not-switchport warnings recorded on the switch."""
         return [msg for msg, code in sw.warnings if code == SWITCH_PORT_NOT_SWITCHPORT]
 
     def test_vlan_port_without_data(self):

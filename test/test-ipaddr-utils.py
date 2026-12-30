@@ -136,6 +136,7 @@ class TempDirTest(unittest.TestCase):
     """getTempDir and timedhourcheck survive full or broken temp dirs (13b4c58, 4316703)."""
 
     def setUp(self):
+        """Point TMPDIR at a fresh directory and reset the cached choice."""
         self._tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(self._tmp.cleanup)
         MainUtilities._TEMP_DIR_CACHE.clear()  # pylint: disable=protected-access
@@ -149,6 +150,7 @@ class TempDirTest(unittest.TestCase):
         real_mkstemp = tempfile.mkstemp
 
         def fake_mkstemp(*args, **kwargs):
+            """Fail for the first candidate directory only."""
             if kwargs.get("dir") == self._tmp.name:
                 raise OSError(28, "No space left on device")
             return real_mkstemp(*args, **kwargs)
@@ -171,7 +173,7 @@ class TempDirTest(unittest.TestCase):
     def test_timedhourcheck_old_and_garbage_stamp(self):
         """An expired or unparsable timestamp means run now, not a crash or a permanent skip."""
         lockfile = os.path.join(self._tmp.name, "siterm-timed-lock-unittest")
-        old = datetime.datetime.now() - datetime.timedelta(hours=2)
+        old = datetime.datetime.now(datetime.timezone.utc).astimezone() - datetime.timedelta(hours=2)
         with open(lockfile, "w", encoding="utf-8") as fd:
             fd.write(old.strftime("%Y-%m-%d %H:%M:%S"))
         self.assertFalse(timedhourcheck("unittest"))
