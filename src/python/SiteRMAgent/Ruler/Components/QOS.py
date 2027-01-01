@@ -270,34 +270,33 @@ class QOS:  # pylint: disable=too-many-public-methods
 
     def prepareQoSFileL3(self, tmpFD, allQoS):  # pylint: disable=too-many-locals
         """Add L3 QoS TC Rules"""
-        added = {}
         direction = self._shapingDirection()
         for qosType, mtype in {"input": "src", "output": "dst"}.items():
             if direction not in (qosType, "bidirectional"):
                 continue
             for intf, items in allQoS.items():
-                # With host QoS classes in the same block, the block covers the whole NIC.
-                rate = self.params[intf]["nic_rate"] if self._deviceClasses(intf, intf) else items["total"]
-                for item in items["items"]:
-                    if intf not in added or added[intf][qosType] == 0:
-                        added.setdefault(intf, {"input": 0, "output": 0})
-                        tmpFD.write("\n# SENSE L3 Routing Private NS Request\n")
-                        tmpFD.write(f"interface46 {intf} {intf}-{qosType} {qosType} rate {rate}mbit {self.qosparams}\n")
-                    tmpFD.write(f"  # priority{added[intf][qosType]} belongs to {item['uri']} service\n")
+                # A block on a NIC with host QoS classes, or with classes merged into it, must not cap them at the L3 total.
+                nicClasses = [cls for cls in self.hostQoS.get(intf, []) if not cls.get("skip")]
+                merged = self._deviceClasses(intf)
+                rate = self.params[items["master_intf"]]["nic_rate"] if nicClasses or merged else items["total"]
+                tmpFD.write("\n# SENSE L3 Routing Private NS Request\n")
+                tmpFD.write(f"interface46 {intf} {intf}-{qosType} {qosType} rate {rate}mbit {self.qosparams}\n")
+                # FireQOS takes the first matching class. L3 classes match only the remote side, which can be a host QoS peer;
+                # host QoS prefixes never overlap SENSE ranges, so they go first.
+                self._hostQoSClasses(tmpFD, qosType, rate, intf)
+                if merged:
+                    self.hostQoSDone.add(intf)
+                for idx, item in enumerate(items["items"]):
+                    tmpFD.write(f"  # priority{idx} belongs to {item['uri']} service\n")
                     totalRate = self._overcommitCheck(items["master_intf"], item["reqRate"], items["total"])
-                    tmpFD.write(f"  class priority{added[intf][qosType]} commit {item['reqRate']}mbit max {totalRate}mbit\n")
-                    added[intf][qosType] += 1
+                    tmpFD.write(f"  class priority{idx} commit {item['reqRate']}mbit max {totalRate}mbit\n")
                     for key, match in {
                         "dst_ipv4": "match",
                         "dst_ipv6": "match6",
                     }.items():
                         for ipval in item["bwDict"].get(key, []):
                             self.addMatchEntry(tmpFD, match, mtype, ipval)
-                default = items["reserved"]
-                if self._deviceClasses(intf, intf):
-                    self._hostQoSClasses(tmpFD, intf, qosType, rate)
-                    self.hostQoSDone.add(intf)
-                    default = self.params[intf]["intf_reserve"] + self.params[intf].get("vlan_commit", 0)
+                default = self._nicDefault(intf) if nicClasses else items["reserved"]
                 tmpFD.write("  # Default - all remaining traffic gets mapped to default class\n")
                 tmpFD.write(f"  class default commit {default}mbit max {rate}mbit\n")
                 tmpFD.write("    match all\n")
@@ -438,9 +437,6 @@ class QOS:  # pylint: disable=too-many-public-methods
                 self.logger.error(f"Host QoS class {cls['uri']} leaves through {cls['device']}, which does not exist on this host. Reporting it failed.")
                 cls["skip"] = True
                 self.hostQoSFailed.add((cls["uri"], cls["intf"]))
-            for prefix in cls["prefixes"]:
-                if self.findOverlapsRange(prefix, f"ipv{ipVersion(prefix)}")[0] is None:
-                    self.logger.warning(f"Host QoS prefix {prefix} of {cls['uri']} is not on this host (yet). Frontend data may be stale.")
             self.hostQoS.setdefault(cls["intf"], []).append(cls)
         for intf, allClasses in self.hostQoS.items():
             classes = [cls for cls in allClasses if not cls.get("skip")]
@@ -457,13 +453,20 @@ class QOS:  # pylint: disable=too-many-public-methods
         """Return True when the network device exists on this host."""
         return os.path.exists(f"/sys/class/net/{device}")
 
-    def _deviceClasses(self, intf, device):
-        """Return the host QoS classes of a NIC that leave through device, in the order they are written (hq0, hq1, ...)."""
-        return [cls for cls in self.hostQoS.get(intf, []) if cls.get("device", intf) == device and not cls.get("skip")]
+    def _deviceClasses(self, device):
+        """Return the host QoS classes that leave through device, in the order they are written (hq0, hq1, ...)."""
+        return [cls for intf, classes in self.hostQoS.items() for cls in classes if cls.get("device", intf) == device and not cls.get("skip")]
 
-    def _hostQoSClasses(self, tmpFD, intf, qosType, rate, device=None):  # pylint: disable=too-many-arguments,too-many-positional-arguments
-        """Write the host QoS classes of a NIC that leave through device (default: the NIC) into the open FireQOS block."""
-        for idx, cls in enumerate(self._deviceClasses(intf, device or intf)):
+    def _nicDefault(self, intf):
+        """Return the default commit of a block on NIC intf: reserve, VLAN commits and commits of its classes on other devices.
+        Frames leaving through a VLAN device also pass the NIC qdisc, so their floors must not be taken by NIC classes."""
+        params = self.params[intf]
+        other = sum(cls["commit"] for cls in self.hostQoS.get(intf, []) if cls.get("device", intf) != intf and not cls.get("skip"))
+        return params["intf_reserve"] + params.get("vlan_commit", 0) + other
+
+    def _hostQoSClasses(self, tmpFD, qosType, rate, device):
+        """Write the host QoS classes that leave through device into the open FireQOS block."""
+        for idx, cls in enumerate(self._deviceClasses(device)):
             tmpFD.write(f"  # hostqos {cls['uri']}\n")
             tmpFD.write(f"  class hq{idx} commit {cls['commit']}mbit max {min(cls['max'], rate)}mbit\n")
             for prefix in cls["prefixes"]:
@@ -476,19 +479,19 @@ class QOS:  # pylint: disable=too-many-public-methods
         for intf, classes in self.hostQoS.items():
             params = self.params[intf]
             for device in sorted({cls.get("device", intf) for cls in classes if not cls.get("skip")}):
-                if device == intf and intf in self.hostQoSDone:
+                if device in self.hostQoSDone:
                     continue
-                # Unmatched traffic on the NIC keeps the reserve plus VLAN commits; on a VLAN device only the reserve.
-                default = params["intf_reserve"] + (params.get("vlan_commit", 0) if device == intf else 0)
+                default = self._nicDefault(intf) if device == intf else params["intf_reserve"]
                 for qosType in ("input", "output"):
                     if direction not in (qosType, "bidirectional"):
                         continue
                     tmpFD.write("\n# SENSE host QoS\n")
                     tmpFD.write(f"interface46 {device} {device}-{qosType} {qosType} rate {params['nic_rate']}mbit {self.qosparams}\n")
-                    self._hostQoSClasses(tmpFD, intf, qosType, params["nic_rate"], device)
+                    self._hostQoSClasses(tmpFD, qosType, params["nic_rate"], device)
                     tmpFD.write("  # Default - all remaining traffic gets mapped to default class\n")
                     tmpFD.write(f"  class default commit {default}mbit max {params['nic_rate']}mbit\n")
                     tmpFD.write("    match all\n")
+                self.hostQoSDone.add(device)
 
     def publishHostQoS(self, applied):
         """Report each host QoS class state to the Frontend when it differs from what the Frontend has."""
@@ -521,7 +524,7 @@ class QOS:  # pylint: disable=too-many-public-methods
         for intf, classes in self.hostQoS.items():
             for device in {cls.get("device", intf) for cls in classes}:
                 for qosType in ("input", "output"):
-                    uris[f"{device}-{qosType}"] = {f"hq{idx}": cls["uri"] for idx, cls in enumerate(self._deviceClasses(intf, device))}
+                    uris[f"{device}-{qosType}"] = {f"hq{idx}": cls["uri"] for idx, cls in enumerate(self._deviceClasses(device))}
         out = []
         for fname in sorted(glob.glob(os.path.join(FIREQOS_STATE, "*.conf"))):
             state = self._fireqosState(fname)
