@@ -958,10 +958,12 @@ class RestTest(unittest.TestCase):
         return json.loads(resp.body)["type"].rsplit("/", 1)[-1]
 
     def test_concurrent_patches_same_etag(self):
-        """Two class changes with the same If-Match: one wins, the other gets 409 change-in-progress and sends nothing."""
+        """Two class changes with the same If-Match: one wins, the other is refused (409 or 412, by timing) and sends nothing."""
         rec = self.booked()
         r1, r2 = self.concurrently(self.patchCall(rec, {"classes": [qclass("b1", ["2001:db8:20:1::/64"], 1000)]}), self.patchCall(rec, {"classes": [qclass("b2", ["2001:db8:20:1::/64"], 1000)]}))
-        self.assertEqual((r1.status_code, r2.status_code, self.slug(r2)), (200, 409, "change-in-progress"), (r1.body, r2.body))
+        # The loser sees either the claim (409) or the bumped version (412), depending on when it reads the row.
+        self.assertEqual(r1.status_code, 200, r1.body)
+        self.assertIn((r2.status_code, self.slug(r2)), ((409, "change-in-progress"), (412, "etag-mismatch")), r2.body)
         self.assertEqual(len(self.sent), 2)
         self.assertNotIn("qos+b2", self.sent[1].addition)
         row = self.dbI.get("intents")[0]

@@ -109,18 +109,16 @@ Optional fields: `"schedule": {"start": "2027-01-15T08:00:00Z", "end": "2027-02-
 
 ## Change it to 8 Gbit/s
 
-Today only the start and end of a booking can be changed in place (`PATCH`). To change the rates, delete the booking and submit the new one. The class is not shaped for the few seconds between the two.
+Send the full new class list with `PATCH`. The booking keeps its ID and class URIs, and each Agent changes the rates in one FireQOS reload, which leaves the class unshaped for about half a second. `If-Match` takes the `ETag` from the last `GET`: a stale ETag gives `412`, and another change or delete still in flight gives `409 change-in-progress`.
 
 ```bash
-curl -s -X DELETE "$FE/api/$SITE/intents/$ID" "${H[@]}" | jq .state      # deleting
-until [ "$(curl -s "$FE/api/$SITE/intents/$ID" "${H[@]}" | jq -r .state)" = deleted ]; do sleep 5; done
-
-sed 's/"commit": 5, "max": 5/"commit": 8, "max": 8/' atlas-5g.json > atlas-8g.json
-ID=$(curl -s -X POST "$FE/api/$SITE/intents" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
-  --data-binary @atlas-8g.json | jq -r .id)
+ETAG=$(curl -s -D - -o /dev/null "$FE/api/$SITE/intents/$ID" "${H[@]}" | awk 'tolower($1)=="etag:" {print $2}' | tr -d '\r')
+curl -s -X PATCH "$FE/api/$SITE/intents/$ID" "${H[@]}" -H "If-Match: $ETAG" \
+  -H "Content-Type: application/merge-patch+json" \
+  --data '{"classes": [{"name": "atlas", "prefixes": ["2605:d9c0:6:2640:a::/80"], "commit": 8, "max": 8, "unit": "gbps"}]}' | jq .state
 ```
 
-Wait for `deleted` before you submit: while the old class is active, the new one overlaps its prefix and is refused with `prefix-in-use`.
+Add `?dry_run=true` to see the new placement first. The state goes back to `committed` and reaches `activated` once every host has applied the new rates. If the change fails, the booking keeps its old classes and `error` says why.
 
 ## See what is applied
 

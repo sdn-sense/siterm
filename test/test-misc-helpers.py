@@ -4,6 +4,8 @@ No SiteFE instance, config, or database required.
 """
 
 import inspect
+import logging
+import logging.handlers
 import os
 import tempfile
 import unittest
@@ -23,7 +25,7 @@ from SiteRMLibs.CustomExceptions import (
 )
 from SiteRMLibs.DBBackend import buildDatabaseURL, validateDBPassword
 from SiteRMLibs.hostcert import HostCertHandler
-from SiteRMLibs.MainUtilities import delete, evaldict, getUTCnow
+from SiteRMLibs.MainUtilities import delete, evaldict, getTimeRotLogger, getUTCnow
 from SiteRMLibs.Validator import validator
 from SiteRMLibs.Warnings import Warnings
 from sqlalchemy.engine import make_url
@@ -257,6 +259,28 @@ class BGPMonitorTest(unittest.TestCase):
         for host, afi in expected.items():
             with self.subTest(host=host):
                 self.assertEqual(mon._getConfiguredAfis(host), afi)
+
+
+class LogFileTest(unittest.TestCase):
+    """A log file the process cannot open must not break the caller (FE API runs as apache, daemons as root)."""
+
+    def test_unwritable_log_file_falls_back(self):
+        """An existing read-only log file gives a console logger instead of PermissionError."""
+        with tempfile.TemporaryDirectory() as logdir:
+            os.makedirs(os.path.join(logdir, "UnwritableLogTest"))
+            logfile = os.path.join(logdir, "UnwritableLogTest", "api.log")
+            with open(logfile, "w", encoding="utf-8"):
+                pass
+            os.chmod(logfile, 0o444)
+            try:
+                with mock.patch("builtins.print"):
+                    logger = getTimeRotLogger(logFile=f"{logdir}/UnwritableLogTest/", service="UnwritableLogTest")
+            finally:
+                os.chmod(logfile, 0o644)
+            self.assertTrue(logger.handlers)
+            self.assertFalse(any(isinstance(h, logging.handlers.TimedRotatingFileHandler) for h in logger.handlers))
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
 
 
 class DictHelpersTest(unittest.TestCase):
