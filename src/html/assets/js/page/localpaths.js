@@ -227,7 +227,10 @@ function rowMessage(tr, text, isError) {
 }
 
 function deleteIntent(rec, tr) {
-    if (!window.confirm("Delete path " + (rec.alias || rec.id) + "? This removes the VLAN from the devices.")) {
+    var question = isHostQoS(rec)
+        ? "Delete host QoS " + (rec.alias || rec.id) + "? The hosts remove its classes."
+        : "Delete path " + (rec.alias || rec.id) + "? This removes the VLAN from the devices.";
+    if (!window.confirm(question)) {
         return;
     }
     $.ajax({

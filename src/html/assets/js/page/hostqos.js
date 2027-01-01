@@ -386,6 +386,9 @@ function hostStates(rec, active) {
 }
 
 function deleteIntent(rec, button) {
+    if (!window.confirm("Delete host QoS " + (rec.alias || rec.id) + "? The hosts remove its classes.")) {
+        return;
+    }
     button.disabled = true;
     $.ajax({
         url: "/api/" + sitename + "/intents/" + encodeURIComponent(rec.id),
@@ -413,7 +416,7 @@ function renderRows(rows, active) {
         (intent.classes || []).forEach(function(cls) {
             var unit = cls.unit || "mbps";
             var commit = unit === "gbps" ? cls.commit * 1000 : cls.commit;
-            var max = cls.max === undefined ? commit : unit === "gbps" ? cls.max * 1000 : cls.max;
+            var max = cls.max == null ? commit : unit === "gbps" ? cls.max * 1000 : cls.max;
             classes.appendChild(el("div", cls.name + " " + (cls.prefixes || []).join(", ") + ": " + fmtRate(commit) + " to " + fmtRate(max)));
         });
         tr.appendChild(classes);
