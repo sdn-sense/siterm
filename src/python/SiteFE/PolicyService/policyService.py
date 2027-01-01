@@ -36,9 +36,12 @@ from SiteFE.PolicyService.stateMachine import StateMachine
 from SiteRMLibs.Backends.main import Switch
 from SiteRMLibs.BWService import BWService
 from SiteRMLibs.CustomExceptions import (
+    DeltaNotFound,
     NotFoundError,
     OverlapException,
     ServiceNotReady,
+    TooManyArgumentalValues,
+    UnrecognizedDeltaOption,
     WrongIPAddress,
     exceptionCode,
 )
@@ -290,7 +293,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             allowMultiple=True,
         )
         if len(out) > 1:
-            raise Exception(f"Multiple isAlias found for {bidPort}")
+            raise TooManyArgumentalValues(f"Multiple isAlias found for {bidPort}")
         if out:
             return str(out[0])
         return ""
@@ -306,7 +309,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             else:
                 foundItems.append(oIn)
         if not allowMultiple and len(foundItems) > 1:
-            raise Exception(f"Search returned multiple entries. Not Supported. Out: {foundItems}")
+            raise TooManyArgumentalValues(f"Search returned multiple entries. Not Supported. Out: {foundItems}")
         return foundItems
 
     def getHasNetworkStatus(self, gIn, connectionID, connOut):
@@ -1055,7 +1058,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             elif action == "addition":
                 currentGraph += gIn
             else:
-                raise Exception(f"Unknown delta action. Action submitted {action}")
+                raise UnrecognizedDeltaOption(f"Unknown delta action. Action submitted {action}")
         return currentGraph
 
     def _addDeltasToModel(self, currentGraph, deltaContent):
@@ -1163,7 +1166,7 @@ def execute(config=None, args=None):
             elif args.action == "acceptid" and args.deltaid:
                 delta = policer.dbI.get("deltas", search=[["uid", args.deltaid]], limit=1)
                 if not delta:
-                    raise Exception(f"Delta {args.deltaid} not found in database")
+                    raise DeltaNotFound(f"Delta {args.deltaid} not found in database")
                 delta = delta[0]
                 delta["content"] = evaldict(delta["content"])
                 with tempfile.NamedTemporaryFile(delete=False, mode="w+") as tmpfd:

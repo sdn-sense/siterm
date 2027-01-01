@@ -14,7 +14,7 @@ import json
 from rdflib import Literal, URIRef
 from rdflib.namespace import XSD
 from SiteFE import __version__
-from SiteRMLibs.CustomExceptions import NoOptionError, NoSectionError
+from SiteRMLibs.CustomExceptions import NoOptionError, NoSectionError, ValidityFailure
 from SiteRMLibs.ipaddr import (
     makeUrl,
     normalizedip,
@@ -293,7 +293,7 @@ class RDFHelper:
                 )
             )
         else:
-            raise Exception("Failing to add object to graph due to mismatch")
+            raise ValidityFailure("Failing to add object to graph due to mismatch")
         self.addTriples(triples)
 
     def defineMRMLPrefixes(self):
