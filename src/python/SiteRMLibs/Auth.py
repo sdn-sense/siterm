@@ -691,6 +691,7 @@ class AuthHandler:
             self.loadTime = dateNow
             self.gitConf = getGitConfig()
             self.allowedCerts = {}
+            self.allowedWCerts = {}
             if self.gitConf.config.get("AUTH", {}):
                 for user, userinfo in list(self.gitConf.config.get("AUTH", {}).items()):
                     self.allowedCerts.setdefault(userinfo["full_dn"], {})

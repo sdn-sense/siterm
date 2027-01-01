@@ -40,7 +40,7 @@ class BWService:
             outType = "mbit"
             if outRate == 0:
                 outRate = int(inputVal // 1000)
-                outType = "bit"
+                outType = "kbit"
         elif inputRate == "mbps":
             outRate = int(inputVal)
             outType = "mbit"
@@ -63,10 +63,12 @@ class BWService:
         inputRate = params.get("unit", "mbps")
         retVal = 100
         try:
+            if isinstance(inputVal, str):
+                inputVal = float(inputVal)
             if inputRate == "mbps":
-                retVal = inputVal
+                retVal = int(inputVal)
             elif inputRate == "gbps":
-                retVal = inputVal * 1000
+                retVal = int(inputVal * 1000)
             elif inputRate == "bps":
                 retVal = int(inputVal // 1000000)
             elif inputRate == "kbps":
@@ -74,7 +76,7 @@ class BWService:
             else:
                 self.logger.error(f"Unknown input rate parameter {inputRate} and {inputVal}")
                 retVal = 100
-        except TypeError as ex:
+        except (TypeError, ValueError) as ex:
             self.logger.error(f"Error converting BW Service. {ex}. Input {params}")
         return retVal
 

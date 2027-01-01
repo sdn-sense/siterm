@@ -40,16 +40,7 @@ def str2bool(val):
 
 def expand_ipv6(netmask):
     """Expand IPv6 netmask to full form"""
-    parts = netmask.split(":")
-    full_parts = []
-    for part in parts:
-        if part == "":
-            # Add missing parts for "::"
-            missing_parts = 8 - len(parts) + 1
-            full_parts.extend(["0000"] * missing_parts)
-        else:
-            full_parts.append(part.zfill(4))
-    return ":".join(full_parts)
+    return ipaddress.IPv6Address(netmask).exploded
 
 
 def ipv6_netmask_to_prefix_length(netmask):
@@ -189,7 +180,7 @@ class NetInfo(BWService):
             nicInfo["bwParams"]["reservedCapacity"] = int(self.config.get(intf, "bwParams").get("reservedCapacity", 1000))
             nicInfo["bwParams"]["minimumCapacity"] = int(self.config.get(intf, "bwParams").get("minimumCapacity", 100))
             nicInfo["bwParams"]["portSpeed"] = int(getInterfaceSpeed(intf))
-            nicInfo["bwParams"]["maximumCapacity"] = int(self.config.get(intf, "bwParams").get("maximumCapacity", nicInfo["bwParams"]["portSpeed"])) - nicInfo["bwParams"]["reservedCapacity"]
+            nicInfo["bwParams"]["maximumCapacity"] = max(0, int(self.config.get(intf, "bwParams").get("maximumCapacity", nicInfo["bwParams"]["portSpeed"])) - nicInfo["bwParams"]["reservedCapacity"])
             nicInfo["bwParams"]["granularity"] = int(self.config.get(intf, "bwParams").get("granularity", 100))
             reservedCap = self.bwCalculatereservableServer(
                 self.config.config["MAIN"],

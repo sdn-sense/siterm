@@ -1,0 +1,86 @@
+---
+name: Unit tests
+
+on: # yamllint disable-line rule:truthy
+  push: null
+  pull_request: null
+
+permissions:
+  contents: read
+
+jobs:
+  unittests:
+    name: Offline unit tests
+    runs-on: ubuntu-latest
+
+    steps:
+      # actions/checkout v7.0.1
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # actions/setup-python v7.1.0
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements-agent.txt
+            requirements-sitefe.txt
+
+      # easysnmp, pycurl and ansible-pylibssh build against these.
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libsnmp-dev libcurl4-openssl-dev libssh-dev
+
+      # GCC 15 defaults to C23, where easysnmp's old-style () prototypes
+      # no longer match its callback pointer types.
+      - name: Install Python requirements
+        id: requirements
+        env:
+          CFLAGS: -std=gnu17
+        run: |
+          pip install -r requirements-sitefe.txt -r requirements-agent.txt
+          pip install pylint==4.0.8
+
+      # test-fe and test-debug-iperf need a running SiteFE and credentials.
+      # Every other test-*.py must run offline.
+      - name: Run unit tests
+        working-directory: test
+        env:
+          PYTHONPATH: ${{ github.workspace }}/src/python
+        run: |
+          mapfile -t modules < <(find . -maxdepth 1 -name 'test-*.py' \
+            ! -name test-fe.py ! -name test-debug-iperf.py \
+            -printf '%f\n' | sed 's/\.py$//' | sort)
+          python -m unittest -v "${modules[@]}"
+
+      # Lints only the Python files this push or pull request changed, with
+      # SiteRM and its dependencies importable. Super-linter skips pylint.
+      - name: Pylint changed Python files
+        if: ${{ !cancelled() && steps.requirements.outcome == 'success' }}
+        env:
+          PYTHONPATH: ${{ github.workspace }}/src/python
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          base="$BEFORE_SHA"
+          if [ "$EVENT_NAME" = pull_request ]; then base="$BASE_SHA"; fi
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            base=$(git merge-base HEAD "origin/${DEFAULT_BRANCH}")
+          fi
+          mapfile -t files < <(git diff --name-only --diff-filter=ACMR \
+            "$base" HEAD -- '*.py')
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No changed Python files"
+            exit 0
+          fi
+          printf '%s\n' "${files[@]}"
+          pylint --rcfile .github/linters/.python-lint "${files[@]}"

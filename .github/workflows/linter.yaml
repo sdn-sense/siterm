@@ -1,14 +1,11 @@
 ---
 name: Linter
 
-on:  # yamllint disable-line rule:truthy
+on: # yamllint disable-line rule:truthy
   push: null
   pull_request: null
 
-permissions:
-  contents: read
-  packages: read
-  statuses: write
+permissions: {}
 
 jobs:
   linter:
@@ -22,13 +19,17 @@ jobs:
       statuses: write
 
     steps:
+      # actions/checkout v7.0.1
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
+      # super-linter v9.0.0
       - name: Super-linter
-        uses: super-linter/super-linter/slim@latest  # x-release-please-version
+        # yamllint disable-line rule:line-length
+        uses: super-linter/super-linter/slim@2da136927bd4a73596db63044b504547c62cb854
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           VALIDATE_ALL_CODEBASE: false
@@ -37,6 +38,8 @@ jobs:
           VALIDATE_PYTHON_MYPY: false
           VALIDATE_PYTHON_ISORT: false
           VALIDATE_PYTHON_PYINK: false
+          # Pylint runs in unittests.yaml with SiteRM's dependencies.
+          VALIDATE_PYTHON_PYLINT: false
           VALIDATE_JSCPD: false
           VALIDATE_BIOME_FORMAT: false
           VALIDATE_BIOME_LINT: false
