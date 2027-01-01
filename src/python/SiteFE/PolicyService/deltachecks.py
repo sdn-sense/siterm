@@ -332,7 +332,7 @@ class ConflictChecker(Timing, BWService):
                                 continue
                             if "bandwidth" in item:
                                 usedBW += item["bandwidth"]
-                            self.logger.debug(f"Used BW on {hostname} {portName} by {self.oldid}: {item['bandwidth']} Mbps")
+                                self.logger.debug(f"Used BW on {hostname} {portName} by {self.oldid}: {item['bandwidth']} Mbps")
         self.logger.info(f"Total used BW on {hostname} {portName}: {usedBW} Mbps")
         return usedBW
 

@@ -508,7 +508,7 @@ def delete(inputObj, delObj):
         try:
             del tmpDict[delObj]
         except KeyError as ex:
-            print(f"Delete object {delObj} is not in inputObj {tmpList} dict. Err: {ex}")
+            print(f"Delete object {delObj} is not in inputObj {tmpDict} dict. Err: {ex}")
         return tmpDict
     # This should not happen
     raise WrongInputError(f"Provided input type is not available for deletion. Type {type(inputObj)}")

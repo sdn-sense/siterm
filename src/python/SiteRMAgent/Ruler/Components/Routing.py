@@ -72,12 +72,10 @@ class Rules:
         # if it is with / then it is already a range;
         elif "/" in rule_from:
             self.rule_ip_table.append(rule_from)
-        overlaprange, _ = self.rulercli.findOverlapsRange(rule_from, "ipv6")
-        if overlaprange:
-            self.rule_ip_table.append(overlaprange)
         else:
+            overlaprange, _ = self.rulercli.findOverlapsRange(rule_from, "ipv6")
             # if it is not a range, then add it as /128;
-            self.rule_ip_table.append(None)
+            self.rule_ip_table.append(overlaprange or None)
 
     def add_rule(self, rule_id, rule_from, rule_to, rule_lookup):
         """Add Rule to list"""

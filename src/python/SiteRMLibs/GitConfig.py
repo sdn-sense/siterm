@@ -385,8 +385,10 @@ class GitConfig:
             if isinstance(vals, list) and vals:
                 self.config["MAIN"][key1][f"{key2}-list"] = vals
                 self.config["MAIN"][key1][key2] = ",".join(vals)
+            elif isinstance(vals, list):
+                self.config["MAIN"][key1][f"{key2}-list"] = []
             else:
-                vals = list(set(list(filter(None, vals.split(",")))))
+                vals = list(set(filter(None, (val.strip() for val in vals.split(",")))))
                 self.config["MAIN"][key1][f"{key2}-list"] = vals
 
     def presetFEDefaultConfigs(self):
