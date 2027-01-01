@@ -1,0 +1,80 @@
+# Host QoS in the SiteRM model (MRML, Turtle), excerpt.
+# 1. SiteRM advertises <site>:service+hostqos on the topology and <site>:<host>:service+hostqos on every host
+#    with QoS enabled (agent.noqos false). A delta for host QoS ends on one of these services.
+# 2. Each active class is written back from activeDeltas on every LookUpService run, with its lifetime,
+#    tag and the rolled-up network status of the hosts that apply it (mrs:hasNetworkStatus).
+# 3. Host ports keep maximumCapacity; reservableCapacity and availableCapacity drop by the host QoS commits
+#    active on them (here dtn1:enp1: 99000 - 21400 Mbit/s), so the bandwidth is not offered again for VLANs.
+# Generated with LookUpService rdfhelper/deltainfo/nodeinfo from a parsed delta.
+
+@prefix mrs: <http://schemas.ogf.org/mrs/2013/12/topology#> .
+@prefix nml: <http://schemas.ogf.org/nml/2013/03/base#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix site: <urn:ogf:network:example.org:2026:> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+nml:Lifetime a rdfs:Class,
+        rdfs:Resource .
+
+<urn:ogf:network:example.org:2026> nml:hasNode site:dtn1 ;
+    nml:hasService <urn:ogf:network:example.org:2026:service+hostqos> .
+
+site:dtn1 a nml:Node ;
+    mrs:hasNetworkAddress <urn:ogf:network:example.org:2026:dtn1:fqdn> ;
+    nml:hasBidirectionalPort <urn:ogf:network:example.org:2026:dtn1:enp1> ;
+    nml:hasService <urn:ogf:network:example.org:2026:dtn1:service+hostqos> ;
+    nml:name "T0_TEST:dtn1" .
+
+<urn:ogf:network:example.org:2026:dtn1:enp1> a nml:BidirectionalPort ;
+    mrs:type "notshared" ;
+    nml:hasService <urn:ogf:network:example.org:2026:dtn1:enp1:service+bw> ;
+    nml:isAlias <urn:ogf:network:example.org:2026:sw1:Ethernet1> .
+
+<urn:ogf:network:example.org:2026:dtn1:enp1:service+bw> a mrs:BandwidthService ;
+    mrs:availableCapacity "77600"^^xsd:long ;
+    mrs:granularity "100"^^xsd:long ;
+    mrs:maximumCapacity "99000"^^xsd:long ;
+    mrs:minimumCapacity "100"^^xsd:long ;
+    mrs:priority "0" ;
+    mrs:reservableCapacity "77600"^^xsd:long ;
+    mrs:type "guaranteedCapped" ;
+    mrs:unit "mbps" .
+
+<urn:ogf:network:example.org:2026:dtn1:fqdn> a mrs:NetworkAddress ;
+    mrs:type "fqdn" ;
+    mrs:value "dtn1" .
+
+<urn:ogf:network:example.org:2026:dtn1:service+hostqos> a nml:Service ;
+    mrs:type "hostqos" .
+
+<urn:ogf:network:example.org:2026:service+hostqos> a nml:Service ;
+    mrs:type "hostqos" ;
+    nml:hasService <urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas> .
+
+<urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas> a mrs:BandwidthService ;
+    mrs:availableCapacity "32000"^^xsd:long ;
+    mrs:granularity "100"^^xsd:long ;
+    mrs:hasNetworkAddress <urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas:ipv6-prefix-list> ;
+    mrs:hasNetworkStatus <urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas:status> ;
+    mrs:maximumCapacity "100000"^^xsd:long ;
+    mrs:minimumCapacity "100"^^xsd:long ;
+    mrs:priority "0" ;
+    mrs:reservableCapacity "32000"^^xsd:long ;
+    mrs:tag "local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90" ;
+    mrs:type "softCapped" ;
+    mrs:unit "mbps" ;
+    nml:existsDuring <urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas:lifetime> ;
+    nml:name "atlas" .
+
+<urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas:ipv6-prefix-list> a mrs:NetworkAddress ;
+    mrs:type "ipv6-prefix-list" ;
+    mrs:value "2001:db8:20:1::/64" .
+
+<urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas:lifetime> a nml:Lifetime ;
+    nml:end "2027-06-30T00:00:00.000+0000" ;
+    nml:start "2027-01-15T08:00:00.000+0000" .
+
+<urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas:status> a mrs:NetworkStatus ;
+    mrs:type "dataplane" ;
+    mrs:value "activated" .
+

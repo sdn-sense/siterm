@@ -55,6 +55,7 @@ from SiteRMLibs.ArchifyTopology import (
     summarizeServiceStates,
 )
 from SiteRMLibs.CustomExceptions import ModelNotFound, WrongInputError
+from SiteRMLibs.DBModels import REGISTRY
 from SiteRMLibs.DefaultParams import IDEMPOTENCY_STALE_TIMEOUT
 from SiteRMLibs.MainUtilities import (
     evaldict,
@@ -63,6 +64,7 @@ from SiteRMLibs.MainUtilities import (
     getstartupconfig,
     getUTCnow,
 )
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 router = APIRouter()
@@ -208,6 +210,25 @@ def _getRow(dbI, sitename: str, uid: str) -> dict | None:
     return rows[0] if rows else None
 
 
+def _claim(dbI, row: dict) -> bool:
+    """Mark a committed row submitting and bump its version, only if it is unchanged since it was read; the database decides, so this holds across FE workers."""
+    table = REGISTRY["intents"].__table__
+    where = (table.c.uid == row["uid"], table.c.version == row["version"], table.c.state == "committed")
+    stmt = update(table).where(*where).values(state="submitting", version=row["version"] + 1, updatedate=getUTCnow())
+    with dbI.db.engine.begin() as conn:
+        return conn.execute(stmt).rowcount == 1
+
+
+def _changeInProgress() -> IntentError:
+    """Return the 409 for an intent that has a change or delete in flight."""
+    return IntentError(409, "change-in-progress", "Change in progress", "Another change or delete of this intent is in progress. Read it again and retry.")
+
+
+def _changePending(row: dict) -> bool:
+    """Return True while the last class change of a derived row is not active yet; it may still fail and restore the old classes."""
+    return row["state"] in ("committed", "activating") and any(entry.get("delta_id") == row["deltaid"] and "_previous" in entry for entry in json.loads(row["history"]))
+
+
 def _notFound() -> IntentError:
     """Return the intent-not-found error."""
     return IntentError(404, "intent-not-found", "Intent not found", "No intent with this id exists for the site.")
@@ -259,6 +280,10 @@ def _undoChange(dbI, row: dict, text: str) -> dict | None:
 def deriveState(dbI, row: dict, now: int, active: dict | None = None) -> dict:
     """Return the row with its state derived from the delta rows, the schedule and, when given, activeDeltas; stored transitions are written back."""
     state, error = row["state"], row["error"]
+    if state == "submitting" and row["deltaid"] and now - row["updatedate"] > IDEMPOTENCY_STALE_TIMEOUT:
+        # A change or delete whose worker died before it finished; the row still describes the booked delta.
+        state = "committed"
+        _persist(dbI, row["uid"], state=state)
     if state == "deleting":
         delta = _deltaRow(dbI, row["reductionid"])
         # A reduction row removed by DBCleaner was activated long ago.
@@ -359,6 +384,18 @@ async def _sendDelta(request: Request, deps, sitename: str, deltaId: str, **cont
     deps["stateMachine"].stateChangerDelta(dbI, "committed", **delta)
     deps["stateMachine"].modelstatechanger(dbI, "add", **delta)
     _record_delta_action(dbI, deps["user"]["user_info"]["sub"], deltaId, "commit", _extract_sense_headers(request))
+
+
+async def _claimAndSend(request: Request, deps, sitename: str, row: dict, deltaId: str, **content: str) -> None:
+    """Claim the row, then send and commit the delta; the row goes back to committed at its old version when the send fails."""
+    dbI = deps["dbI"]
+    if not _claim(dbI, row):
+        raise _changeInProgress()
+    try:
+        await _sendDelta(request, deps, sitename, deltaId, **content)
+    except BaseException:
+        _persist(dbI, row["uid"], state="committed", version=row["version"])
+        raise
 
 
 # =========================================================
@@ -716,7 +753,10 @@ async def deleteIntent(
     if row["state"] == "expired":
         return _problem(IntentError(409, "intent-expired", "Intent expired", "The intent has expired."))
     if row["state"] == "submitting":
-        return _problem(IntentError(409, "intent-not-modifiable", "Intent not modifiable", "The intent is still being submitted."))
+        # A row that already has a delta is claimed by a change or delete; one without is still being submitted.
+        return _problem(_changeInProgress() if row["deltaid"] else IntentError(409, "intent-not-modifiable", "Intent not modifiable", "The intent is still being submitted."))
+    if _changePending(row):
+        return _problem(_changeInProgress())
     changes = {"state": "deleted"}
     if row["state"] != "failed":
         try:
@@ -724,7 +764,7 @@ async def deleteIntent(
             _internal(resolved).update({"start": row["starttime"], "end": row["endtime"]})
             ntriples, _ = _buildAny(loadSiteState(deps, sitename), resolved, row["uid"])
             reductionId = str(uuid.uuid4())
-            await _sendDelta(request, deps, sitename, reductionId, reduction=ntriples)
+            await _claimAndSend(request, deps, sitename, row, reductionId, reduction=ntriples)
         except IntentError as ex:
             return _problem(ex)
         except Exception:
@@ -765,8 +805,10 @@ def _newWindow(row: dict, patch: SchedulePatch, now: int) -> tuple[int, int, str
 
 
 def _changeSchedule(request: Request, deps, sitename: str, row: dict, patch: SchedulePatch, now: int) -> Response:
-    """Change the start or end of a booked intent through instancestartend; re-check bandwidth when the window grows."""
+    """Change the start or end of a booked intent (derived row) through instancestartend; re-check bandwidth when the window grows."""
     dbI = deps["dbI"]
+    if _changePending(row):
+        return _problem(_changeInProgress())
     try:
         start, end, pointer = _newWindow(row, patch, now)
         resolved = json.loads(row["resolved"])
@@ -810,7 +852,7 @@ async def _changeClasses(request: Request, deps, sitename: str, row: dict, patch
         reduction, _ = buildHostQoSDelta(state, old, row["uid"])
         addition, connids = buildHostQoSDelta(state, resolved, row["uid"])
         deltaId = str(uuid.uuid4())
-        await _sendDelta(request, deps, sitename, deltaId, reduction=reduction, addition=addition)
+        await _claimAndSend(request, deps, sitename, row, deltaId, reduction=reduction, addition=addition)
     except IntentError as ex:
         return _problem(ex)
     except Exception:
@@ -886,4 +928,4 @@ async def patchIntent(
         if derived["state"] not in ("scheduled", "activated"):
             return _problem(IntentError(409, "change-in-progress", "Change in progress", f"The intent is {derived['state']}. Change its classes once it is scheduled or activated."))
         return await _changeClasses(request, deps, sitename, derived, patchDoc, now, dry_run)
-    return _changeSchedule(request, deps, sitename, row, patchDoc.schedule, now)
+    return _changeSchedule(request, deps, sitename, derived, patchDoc.schedule, now)

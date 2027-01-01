@@ -13,6 +13,7 @@ NAME_RE = r"^[A-Za-z0-9_.:/-]{1,128}$"
 PORT_RE = r"^[A-Za-z0-9_.:/-]+( [A-Za-z0-9_.:/-]+)*$"
 PROBLEM_BASE = "https://sdn-sense.github.io/errors/"
 _UNION_TAGS = {"int", "str", "bool", "float", "list", "dict", "none"}
+MAX_CLASS_MBPS = 10000000
 
 
 class IntentError(Exception):
@@ -292,9 +293,13 @@ class HostQoSClass(BaseModel):
 
     @model_validator(mode="after")
     def _checkMax(self):
-        """Max must not be below commit."""
+        """Max must not be below commit; both are capped at 10 Tbit/s so no rate lands in the model out of range."""
         if self.max is not None and self.max < self.commit:
             raise ValueError("max must be >= commit")
+        for key in ("commit", "max"):
+            value = getattr(self, key)
+            if value is not None and _toMbps(value, self.unit) > MAX_CLASS_MBPS:
+                raise ValueError(f"{key} must be at most {MAX_CLASS_MBPS} mbps ({MAX_CLASS_MBPS // 1000} gbps)")
         return self
 
 

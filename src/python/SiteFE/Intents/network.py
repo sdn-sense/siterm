@@ -459,6 +459,8 @@ def classShares(state: SiteState, cls: dict, scopeHost: str | None) -> dict[tupl
     for nic, prefixes in placed.items():
         cap = capacity(state, *nic)
         low, gran = minGranularity(state, *nic)
+        # The Agent skips a class with commit 0, so a NIC minimum of 0 still books 1 Mbit/s.
+        low = max(low, 1)
         commit = max(low, int(cls["commit_mbps"] * cap / total) // gran * gran)
         top = min(cap, max(commit, int(cls["max_mbps"] * cap / total) // gran * gran))
         out[nic] = {"commit": commit, "max": top, "prefixes": prefixes}

@@ -18,6 +18,7 @@ from SiteFE.Intents.network import (
     classShares,
     hostQoSUsed,
     ipEntries,
+    minGranularity,
     nodeType,
     placePrefix,
     prefixMatches,
@@ -53,8 +54,8 @@ def hostShares(state: SiteState, hostname: str) -> list[dict]:
                         "name": cls["name"],
                         "intf": intf,
                         "device": device,
-                        "commit": share["commit"] // parts,
-                        "max": share["max"] // parts,
+                        "commit": max(share["commit"] // parts, 1),
+                        "max": max(share["max"] // parts, 1),
                         "prefixes": sorted(prefixes),
                         "state": reported.get(intf, ""),
                     }
@@ -91,6 +92,16 @@ def _checkPrefix(state: SiteState, intent: dict, existing: list[dict], window: t
             raise _err(409, "address-in-use", "Address in use", pointer, f"{prefix} contains {iface.ip} assigned to {owner} on {node}")
 
 
+def _checkShareMax(state: SiteState, cls: dict, shares: dict, pointer: str) -> None:
+    """Raise when the NIC minimum and granularity push the summed share max above the booked max."""
+    total = sum(share["max"] for share in shares.values())
+    if total <= cls["max_mbps"]:
+        return
+    minimums = ", ".join(f"{host} {intf} {max(minGranularity(state, host, intf)[0], 1)} Mbit/s" for host, intf in sorted(shares))
+    detail = f"Class {cls['name']} max {cls['max_mbps']} Mbit/s is below what its NICs can shape ({total} Mbit/s in total); each NIC takes at least its minimum: {minimums}"
+    raise _err(422, "share-below-minimum", "Share below minimum", pointer, detail)
+
+
 def resolveHostQoS(state: SiteState, intent: dict) -> dict:
     """Resolve a host QoS intent dict against state.active into a dry-run document or raise IntentError; drop the intent's own classes first on a change (withoutConnection)."""
     start, end = _schedule(intent, state.now)
@@ -101,6 +112,7 @@ def resolveHostQoS(state: SiteState, intent: dict) -> dict:
         for pidx, prefix in enumerate(cls["prefixes"]):
             _checkPrefix(state, intent, existing, (start, end), f"/classes/{idx}/prefixes/{pidx}", prefix)
         shares = classShares(state, cls, intent["host"])
+        _checkShareMax(state, cls, shares, f"/classes/{idx}/max")
         for nic, share in shares.items():
             asked[nic] = asked.get(nic, 0) + share["commit"]
         placement = [
