@@ -65,7 +65,7 @@ HEADLINES = {
     "FAILED": "Provisioning failed",
     "RELEASED": "Released",
     "RELEASE FAILED": "Release failed",
-    "TIMEOUT": f"No final state {SLACK_REPORT_TIMEOUT // 60} min after commit",
+    "TIMEOUT": f"No final state {SLACK_REPORT_TIMEOUT // 60} min after commit or scheduled start",
     "UNKNOWN": "Delta no longer in SiteRM",
 }
 # SENSE-O tags the URIs of a delta with conn+<instance uuid>, the Intent API with conn+local+<intent uid>.
@@ -163,12 +163,15 @@ def _qosPorts(output, uuid):
             svc = item.get("hasService", {})
             base = {"class": item.get("name", ""), "vlan": "", "ips": _prefixes(item)}
             base["bw"] = f"commit {svc.get('reservableCapacity', '?')} max {svc.get('maximumCapacity', svc.get('reservableCapacity', '?'))} {svc.get('unit', '')}".strip()
-            states = item.get("_params", {}).get("hoststates") or {}
-            for host, nics in sorted(states.items()):
-                for nic, state in sorted((nics if isinstance(nics, dict) else {}).items()):
-                    ports.append({**base, "host": host, "port": nic, "status": state})
-            if not states:
-                ports.append({**base, "host": "every host with the range" if scope == SITE_SCOPE else scope, "port": "", "status": ""})
+            params = item.get("_params", {})
+            states = params.get("hoststates") or {}
+            own = [{**base, "host": host, "port": nic, "status": state} for host, nics in sorted(states.items()) for nic, state in sorted((nics if isinstance(nics, dict) else {}).items())]
+            if not own:
+                own.append({**base, "host": "every host with the range" if scope == SITE_SCOPE else scope, "port": "", "status": ""})
+            # PolicyService rolls up every NIC that carries the class; activating with all reports activated means a NIC never reported.
+            elif params.get("networkstatus") == "activating" and all(port["status"] == "activated" for port in own):
+                own.append({**base, "host": "hosts that did not report yet", "port": "", "status": ""})
+            ports += own
     return ports
 
 
@@ -209,6 +212,18 @@ def _errorText(value):
     return " ".join(json.dumps(value, default=str).split()) if isinstance(value, (dict, list)) else str(value or "")
 
 
+def startTime(output, uuids):
+    """Return the earliest lifetime start of the active entries of uuids, 0 when none has one."""
+    starts = []
+    for section in output.values():
+        for key, entry in section.items() if isinstance(section, dict) else []:
+            if isinstance(entry, dict) and set(uuids) & _ids(key):
+                start = entry.get("_params", {}).get("existsDuring", {}).get("start")
+                if isinstance(start, int):
+                    starts.append(start)
+    return min(starts, default=0)
+
+
 def deltaOutcome(delta, output, now, commitdate):  # pylint: disable=too-many-return-statements
     """Return (outcome, ports, error) of a committed delta; outcome is '' while provisioning still runs."""
     if not delta:
@@ -229,7 +244,8 @@ def deltaOutcome(delta, output, now, commitdate):  # pylint: disable=too-many-re
                 return ("CHANGED" if set(added) & set(reduced) else "SUCCESS"), ports, ""
         elif not set(reduced) & activeIds(output):
             return "RELEASED", [], ""
-    if now - commitdate >= SLACK_REPORT_TIMEOUT:
+    # Agents get a scheduled class or path only at its start.
+    if now - max(commitdate, startTime(output, added)) >= SLACK_REPORT_TIMEOUT:
         return "TIMEOUT", ports, f"Delta state {delta['state']}; ports without a final state are listed below."
     return "", ports, ""
 
@@ -383,7 +399,9 @@ def _hops(manifest):
 
 def _intentFacts(intent, kind):
     """Return the detail lines of a local intent: uid and alias, host QoS scope, schedule."""
-    facts = [f"*Local intent:* `{_esc(intent['uid'])}`" + (f" ({_esc(intent['alias'])})" if intent.get("alias") else "")]
+    # Slack auto-links a bare URL alias; in a code span it stays text.
+    alias = _esc(intent.get("alias") or "").replace("`", "'")
+    facts = [f"*Local intent:* `{_esc(intent['uid'])}`" + (f" (`{alias}`)" if alias else "")]
     if kind == "hostqos":
         facts.append(f"*Scope:* {'host ' + _esc(intent['host']) if intent.get('host') else 'every host that carries the ranges'}")
     if intent.get("start"):

@@ -21,7 +21,15 @@ from datetime import UTC
 import dictdiffer
 from dateutil import parser
 from rdflib import URIRef
-from SiteFE.Intents.network import ITEM, NO_END, SITE_SCOPE, activeClasses, classShares, hostsState
+from SiteFE.Intents.hostqos import withoutStates
+from SiteFE.Intents.network import (
+    ITEM,
+    NO_END,
+    SITE_SCOPE,
+    activeClasses,
+    classShares,
+    hostsState,
+)
 from SiteFE.LookUpService.modules.rdfhelper import RDFHelper  # TODO: Move to general
 from SiteFE.PolicyService.deltachecks import ConflictChecker
 from SiteFE.PolicyService.stateMachine import StateMachine
@@ -604,7 +612,8 @@ class PolicyService(RDFHelper, Timing, BWService):
         scopes.update({host: f"{self.prefixes['site']}:{host}:service+hostqos" for host in self.hosts})
         for scope, svcuri in scopes.items():
             for bwuri in self.queryGraph(gIn, URIRef(svcuri), search=URIRef(f"{self.prefixes['nml']}hasService")):
-                item = {"uri": str(bwuri), "hasService": {"uri": str(bwuri)}}
+                # hasService _params holds the state roll-up; a fresh parse needs the key too, or every stored class looks modified.
+                item = {"uri": str(bwuri), "hasService": {"uri": str(bwuri), "_params": {}}}
                 name = self.queryGraph(gIn, bwuri, search=URIRef(f"{self.prefixes['nml']}name"))
                 item["name"] = str(name[0]) if name else str(bwuri).rsplit("+", 1)[-1]
                 self.getTimeScheduling(gIn, bwuri, item)
@@ -830,10 +839,15 @@ class PolicyService(RDFHelper, Timing, BWService):
         oldConf = self.currentActive.get("output", {}).get("hostqos", {})
         state = hostsState(self.hosts, output, getUTCnow())
         for cls in activeClasses(state, 0, NO_END):
-            params = output["hostqos"][cls["uri"]][cls["scope"]][ITEM].setdefault("_params", {})
-            states = copy.deepcopy(oldConf.get(cls["uri"], {}).get(cls["scope"], {}).get(ITEM, {}).get("_params", {}).get("hoststates", {}))
-            for host, ports in reports.get(cls["uri"], {}).items():
-                states.setdefault(host, {}).update(ports)
+            entry = output["hostqos"][cls["uri"]]
+            item = entry[cls["scope"]][ITEM]
+            params = item.setdefault("_params", {})
+            states = {}
+            # Agents report only a state that differs from the stored one, and no Agent has seen changed class content yet.
+            if withoutStates(oldConf.get(cls["uri"])) == withoutStates(entry):
+                states = copy.deepcopy(oldConf[cls["uri"]][cls["scope"]][ITEM].get("_params", {}).get("hoststates", {}))
+                for host, ports in reports.get(cls["uri"], {}).items():
+                    states.setdefault(host, {}).update(ports)
             # A range that moved away from a NIC must not keep its old state in the roll-up.
             placed = classShares(state, cls, None if cls["scope"] == SITE_SCOPE else cls["scope"])
             params["hoststates"] = {}
@@ -841,8 +855,11 @@ class PolicyService(RDFHelper, Timing, BWService):
                 for port, val in ports.items():
                     if (host, port) in placed:
                         params["hoststates"].setdefault(host, {})[port] = val
-            if params["hoststates"]:
-                params["networkstatus"] = self.identifyglobalstate([val for ports in params["hoststates"].values() for val in ports.values()])
+            # A NIC that carries the class but has not reported has not applied it.
+            params["networkstatus"] = self.identifyglobalstate([params["hoststates"].get(host, {}).get(port, "deactivated") for host, port in placed])
+            # The class and its BandwidthService rows report the same roll-up, as vsw does.
+            entry.setdefault("_params", {})["networkstatus"] = params["networkstatus"]
+            item.setdefault("hasService", {}).setdefault("_params", {})["networkstatus"] = params["networkstatus"]
 
     def generateActiveConfigDict(self, currentGraph, usedIPs, usedVLANs):
         """Generate new config from parser model."""
@@ -978,8 +995,14 @@ class PolicyService(RDFHelper, Timing, BWService):
                 self.logger.warning(f"Instance ID {instanceid} not found in current active config. Skipping override.")
                 continue
             self.logger.info(f"Applying forced override for instance {instanceid} with timestamps {timestamps}")
-            # Set lifetime for all subitems
-            __loopsubitems(currentActive[args[0]][args[1]], newconf[args[0]][args[1]], timestamps)
+            if args[0] == "hostqos":
+                # The model keeps a class lifetime only on the class; anywhere else it is lost and the class looks modified next run.
+                entry = newconf["hostqos"][instanceid]
+                for item in [entry] + [sub[ITEM] for name, sub in entry.items() if name != "_params" and isinstance(sub, dict) and isinstance(sub.get(ITEM), dict)]:
+                    __setlifetime(item.setdefault("_params", {}), timestamps)
+            else:
+                # Set lifetime for all subitems
+                __loopsubitems(currentActive[args[0]][args[1]], newconf[args[0]][args[1]], timestamps)
             # Only the newest row of an instance counts; its older rows are removed with it.
             applied.add(instanceid)
             self.dbI.delete("instancestartend", [["id", override["id"]]])

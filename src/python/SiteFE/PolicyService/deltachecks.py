@@ -14,7 +14,7 @@ from pprint import pprint
 from deepdiff import DeepDiff
 from SiteFE.Intents.hostqos import checkActiveClass, withoutStates
 from SiteFE.Intents.models import IntentError
-from SiteFE.Intents.network import hostQoSUsed, hostsState
+from SiteFE.Intents.network import ITEM, SITE_SCOPE, hostQoSUsed, hostsState
 from SiteRMLibs.BWService import BWService
 from SiteRMLibs.CustomExceptions import (
     NoOptionError,
@@ -345,6 +345,21 @@ class ConflictChecker(Timing, BWService):
         state = hostsState(polcls.hosts, oldConfig, getUTCnow())
         return hostQoSUsed(state, timings["start"], timings["end"]).get((hostname, intf), 0)
 
+    @staticmethod
+    def _checkHostQoSClass(site, connID, entry):
+        """Raise OverlapException for a class that is not capped or not under its hostqos service URI."""
+        for scope, val in entry.items():
+            if scope == "_params" or not isinstance(val, dict):
+                continue
+            # PolicyService books an uncapped or untyped class at its default bandwidth, which nobody asked for.
+            bwtype = val.get(ITEM, {}).get("hasService", {}).get("type")
+            if bwtype not in ("guaranteedCapped", "softCapped"):
+                raise OverlapException(f"Host QoS {connID}: bandwidth type {bwtype} is not supported; use guaranteedCapped or softCapped")
+            # LookUpService rewrites a class URI outside the site prefix into a different URI.
+            svcuri = f"{site}:service+hostqos" if scope == SITE_SCOPE else f"{site}:{scope}:service+hostqos"
+            if site and not connID.startswith(f"{svcuri}:"):
+                raise OverlapException(f"Host QoS {connID}: class URI must start with {svcuri}:")
+
     def checkhostqos(self, cls, items, oldConfig, newConfig, newDelta=False):
         """Check new and modified host QoS classes one by one against the rest of the new config, as the hostqos intent resolver does"""
         state = hostsState(cls.hosts, {**newConfig, "hostqos": {}}, getUTCnow())
@@ -358,6 +373,7 @@ class ConflictChecker(Timing, BWService):
             else:
                 pending.append(connID)
         for connID in pending:
+            self._checkHostQoSClass(cls.prefixes["site"], connID, items[connID])
             try:
                 checkActiveClass(state, connID, items[connID])
             except IntentError as ex:

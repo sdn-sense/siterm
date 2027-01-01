@@ -701,6 +701,9 @@ class PromOut:
                     "priority",
                     "reservableCapacity",
                 ]:
+                    # A service without the key (e.g. no mrs:priority from SENSE-O) reports "".
+                    if not isValFloat(item.get(key, 0)):
+                        continue
                     labels = getQoSLabels(item)
                     labels["valuetype"] = key
                     qosGauge.labels(**labels).set(item.get(key, 0))
