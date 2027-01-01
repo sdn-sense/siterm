@@ -15,25 +15,27 @@ On every host that should apply the classes, in the Agent config in Git:
 
 ```yaml
 agent:
-  interfaces: [bond0]        # the NIC that carries the traffic
-  noqos: false               # QoS is applied
-  norules: false             # the Ruler applies rules (QoS runs inside it)
+  interfaces: [bond0] # the NIC that carries the traffic
+  noqos: false # QoS is applied
+  norules: false # the Ruler applies rules (QoS runs inside it)
 bond0:
   bwParams:
-    maximumCapacity: 200000  # Mbit/s; defaults to the link speed
-    reservedCapacity: 1000   # kept for traffic outside any class
+    maximumCapacity: 200000 # Mbit/s; defaults to the link speed
+    reservedCapacity: 1000 # kept for traffic outside any class
 qos:
-  shaping: bidirectional     # or ingress / egress
-  hostqos_interfaces:        # ranges Host QoS may shape on this host
-    v2003:                   # device the traffic leaves through (VLAN, bridge or macvlan master, or the NIC)
-      master_intf: bond0     # NIC in agent.interfaces whose capacity is used
-      ipv6_range: [2605:d9c0:6:2003::1:11/128, 2605:d9c0:6:2003::1:21/128]   # a string or a list
+  shaping: bidirectional # or ingress / egress
+  hostqos_interfaces: # ranges Host QoS may shape on this host
+    v2003: # device the traffic leaves through (VLAN, bridge or macvlan master, or the NIC)
+      master_intf: bond0 # NIC in agent.interfaces whose capacity is used
+      ipv6_range: [2605:d9c0:6:2003::1:11/128, 2605:d9c0:6:2003::1:21/128] # a string or a list
       ipv4_range: [198.32.43.98/32, 198.32.43.106/32]
 ```
 
 Only ranges in `qos.hostqos_interfaces` can be booked. NIC addresses that the Agent reports do not count (the Agent cannot see pod or container addresses), and neither do the SENSE ranges in `qos.interfaces`. Ranges that SENSE controls stay under SENSE: a `hostqos_interfaces` range that overlaps a `qos.interfaces` range is ignored.
 
-A booking lands on every live host where a booked prefix overlaps a declared range, and each host shapes only the overlap. For example, when each host runs its own XRootD pods on a shared public VLAN, each host declares its pods' addresses (/128 and /32). A booking for the whole range then reaches every host, each host shapes only its own pods, and commit and max are split by NIC speed. A booking for one address with `host` set reaches that pod only.
+A booking lands on every live host where a booked prefix overlaps a declared range, and each host shapes only the overlap.
+
+For example, when each host runs its own XRootD pods on a shared public VLAN, each host declares its pods' addresses (/128 and /32). A booking for the whole range then reaches every host, each host shapes only its own pods, and commit and max are split by NIC speed. A booking for one address with `host` set reaches that pod only.
 
 Host QoS changes need admin permission on the Frontend. To create a local admin user, run inside the Frontend container:
 
@@ -82,10 +84,18 @@ curl -s -X POST "$FE/api/$SITE/intents?dry_run=true" "${H[@]}" --data-binary @at
 ```
 
 ```json
-[{"node": "transfer-11.ultralight.org", "port": "bond0", "commit": 5000, "max": 5000, "prefixes": ["2605:d9c0:6:2640:a::/80"]}]
+[
+  {
+    "node": "transfer-11.ultralight.org",
+    "port": "bond0",
+    "commit": 5000,
+    "max": 5000,
+    "prefixes": ["2605:d9c0:6:2640:a::/80"]
+  }
+]
 ```
 
-Then submit it. Keep the returned id:
+Then submit it. Keep the returned ID:
 
 ```bash
 ID=$(curl -s -X POST "$FE/api/$SITE/intents" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
@@ -114,14 +124,14 @@ Wait for `deleted` before you submit: while the old class is active, the new one
 
 ## See what is applied
 
-| What | Call |
-|---|---|
-| A booking and its state | `GET /api/<site>/intents/<id>` |
-| All bookings (path builder and host QoS) | `GET /api/<site>/intents` |
-| Classes and share one host applies, with its last reported state | `GET /api/<site>/frontend/hostqos?hostname=<host>` |
-| State each host reported, per class and NIC | `GET /api/<site>/frontend/activedeltas`, under `output.hostqos.<class>.<scope>.qos._params.hoststates` |
-| FireQOS counters per class (bytes, packets, drops, overlimits, requeues) | `GET /api/<site>/frontend/qosstats?hostname=<host>` |
-| The same counters for Prometheus | `GET /api/<site>/frontend/qosstats?format=prometheus` |
+| What                                                                     | Call                                                                                                   |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| A booking and its state                                                  | `GET /api/<site>/intents/<id>`                                                                         |
+| All bookings (path builder and host QoS)                                 | `GET /api/<site>/intents`                                                                              |
+| Classes and share one host applies, with its last reported state         | `GET /api/<site>/frontend/hostqos?hostname=<host>`                                                     |
+| State each host reported, per class and NIC                              | `GET /api/<site>/frontend/activedeltas`, under `output.hostqos.<class>.<scope>.qos._params.hoststates` |
+| FireQOS counters per class (bytes, packets, drops, overlimits, requeues) | `GET /api/<site>/frontend/qosstats?hostname=<host>`                                                    |
+| The same counters for Prometheus                                         | `GET /api/<site>/frontend/qosstats?format=prometheus`                                                  |
 
 The web UI has the same flow on the **Host QoS** page (`/hostqos.html`): pick the scope, fill in the classes, preview the placement, submit, and follow the per-host states.
 
@@ -131,16 +141,16 @@ On the host, the Agent writes the classes into `/etc/firehol/fireqos.conf` (one 
 
 Errors are RFC 9457 problem documents. `errors[].pointer` names the field.
 
-| `type` ends with | Meaning |
-|---|---|
-| `range-not-found` | No live host with QoS enabled carries the prefix (check `qos.hostqos_interfaces` on the host, and that the Agent reported in the last 5 minutes). |
-| `prefix-in-use` | The prefix overlaps a class that is already booked for an overlapping time and scope. |
-| `address-in-use` | A VLAN connection assigned an address inside the prefix. |
-| `insufficient-bandwidth` | Commits on a NIC would exceed its capacity. The message lists capacity, VLAN and host QoS use. |
-| `share-below-minimum` | The max is too small to split over the NICs that carry the range: each NIC shapes at least its minimum rate. The message lists the NICs and their minimum. |
-| `change-in-progress` | Another change or delete of this booking is still being applied. Read the booking again and retry. |
-| `unknown-host`, `qos-disabled`, `host-unavailable` | The host in a host-scope request does not exist, has `noqos: true`, or has not reported recently. |
-| HTTP 403 | The user is not admin. |
+| `type` ends with                                   | Meaning                                                                                                                                                    |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `range-not-found`                                  | No live host with QoS enabled carries the prefix (check `qos.hostqos_interfaces` on the host, and that the Agent reported in the last 5 minutes).          |
+| `prefix-in-use`                                    | The prefix overlaps a class that is already booked for an overlapping time and scope.                                                                      |
+| `address-in-use`                                   | A VLAN connection assigned an address inside the prefix.                                                                                                   |
+| `insufficient-bandwidth`                           | Commits on a NIC would exceed its capacity. The message lists capacity, VLAN and host QoS use.                                                             |
+| `share-below-minimum`                              | The max is too small to split over the NICs that carry the range: each NIC shapes at least its minimum rate. The message lists the NICs and their minimum. |
+| `change-in-progress`                               | Another change or delete of this booking is still being applied. Read the booking again and retry.                                                         |
+| `unknown-host`, `qos-disabled`, `host-unavailable` | The host in a host-scope request does not exist, has `noqos: true`, or has not reported recently.                                                          |
+| HTTP 403                                           | The user is not admin.                                                                                                                                     |
 
 If a class is accepted but does not fit on a host when it is applied (for example after a range moved), the Agent scales it down and reports `activate-error` for that host.
 

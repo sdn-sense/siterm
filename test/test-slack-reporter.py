@@ -1,5 +1,4 @@
 # pylint: disable=line-too-long
-# ruff: noqa: E402  LONGTEXT must be compiled for SQLite before the SiteRM imports
 """Unit tests for SlackReporter: commit hook, delta outcome, cron schedule, messages, webhook sending and site summary.
 
 Self-contained: uses a temporary SQLite database and a mocked HTTP transport, no SiteFE instance or network.

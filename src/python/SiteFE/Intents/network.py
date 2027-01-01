@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Path builder network view: site state, port facts, reservations, link graph and RFC 8345 export."""
 
 import ipaddress

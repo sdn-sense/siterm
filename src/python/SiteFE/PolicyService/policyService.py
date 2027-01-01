@@ -96,7 +96,7 @@ class PolicyService(RDFHelper, Timing, BWService):
         else:
             self.logger = getLoggingObject(config=self.config, service="PolicyService")
         self.siteDB = contentDB()
-        self.dbI = getVal(getDBConn("PolicyService", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("PolicyService", self), sitename=self.sitename)
         self.stateMachine = StateMachine(self.config)
         self.switch = Switch(config, sitename)
         self.hosts = {}
@@ -217,7 +217,7 @@ class PolicyService(RDFHelper, Timing, BWService):
         uuid = uri.split(":")[-1].split("+")
         if len(uuid) == 2:
             uuid = uuid[1]
-            for item in out.get("SubnetMapping", {}).get(hostname, {}).get("providesSubnet", {}).keys():
+            for item in out.get("SubnetMapping", {}).get(hostname, {}).get("providesSubnet", {}):
                 if uuid in item:
                     return item
         return None
@@ -262,20 +262,20 @@ class PolicyService(RDFHelper, Timing, BWService):
             out = self._addDefaultTimeBW(out, key)
         return out
 
-    def intOut(self, inport, out):
+    def intOut(self, portUri, out):
         """
         SetDefault for out hostname, port, server, interface and use
         in output dictionary.
         """
-        tmp = [f for f in str(inport)[len(self.prefixes["site"]) :].split(":") if f]
+        tmp = [f for f in str(portUri)[len(self.prefixes["site"]) :].split(":") if f]
         for item in tmp:
             if not len(item.split("+")) > 1:
                 out = out.setdefault(item, {})
         return out
 
-    def hostsOnly(self, inport):
+    def hostsOnly(self, portUri):
         """Scan only host isAliases"""
-        tmp = [f for f in str(inport)[len(self.prefixes["site"]) :].split(":") if f]
+        tmp = [f for f in str(portUri)[len(self.prefixes["site"]) :].split(":") if f]
         for item in tmp:
             if item in self.hosts:
                 return True
@@ -296,18 +296,17 @@ class PolicyService(RDFHelper, Timing, BWService):
         return ""
 
     @staticmethod
-    def queryGraph(graphIn, sub=None, pre=None, obj=None, search=None, allowMultiple=True):
+    def queryGraph(gIn, sub=None, pre=None, obj=None, search=None, allowMultiple=True):
         """Search inside the graph based on provided parameters."""
         foundItems = []
-        for _sIn, pIn, oIn in graphIn.triples((sub, pre, obj)):
+        for _sIn, pIn, oIn in gIn.triples((sub, pre, obj)):
             if search:
                 if search == pIn:
                     foundItems.append(oIn)
             else:
                 foundItems.append(oIn)
-        if not allowMultiple:
-            if len(foundItems) > 1:
-                raise Exception(f"Search returned multiple entries. Not Supported. Out: {foundItems}")
+        if not allowMultiple and len(foundItems) > 1:
+            raise Exception(f"Search returned multiple entries. Not Supported. Out: {foundItems}")
         return foundItems
 
     def getHasNetworkStatus(self, gIn, connectionID, connOut):
@@ -343,7 +342,7 @@ class PolicyService(RDFHelper, Timing, BWService):
                     if parsed.tzinfo is None:
                         parsed = parsed.replace(tzinfo=UTC)
                     temptime = int(parsed.timestamp())
-                except Exception:
+                except (ValueError, OverflowError):
                     temptime = tout[0]
                 try:
                     temptime = int(temptime)
@@ -359,9 +358,9 @@ class PolicyService(RDFHelper, Timing, BWService):
                 continue
             # Check if that entry is already in output and alert if it is
             if mainkey in out.get(key, {}):
-                self.logger.warning(f"Alias {mainkey} already exists in output. Will overwrite")
-                self.logger.warning(f"Old: {out[key][mainkey]}")
-                self.logger.warning(f"New: {mainval}")
+                self.logger.warning("Alias %s already exists in output. Will overwrite", mainkey)
+                self.logger.warning("Old: %s", out[key][mainkey])
+                self.logger.warning("New: %s", mainval)
             out.setdefault(key, {})[mainkey] = mainval
 
     def _parseHostInfo(self, gIn, out):
@@ -378,7 +377,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             allAliases = set(kubeAliases.keys()) | set(configAliases.keys())
 
             for intf in allAliases:
-                self.logger.info(f"Parsing Kube requests for {host} and {intf}")
+                self.logger.info("Parsing Kube requests for %s and %s", host, intf)
 
                 connID = f"{self.prefixes['site']}:{host}:{intf}"
                 tmpOut = self.parseL2Ports(gIn, URIRef(connID), {}, True)
@@ -456,9 +455,9 @@ class PolicyService(RDFHelper, Timing, BWService):
                             else:
                                 routeVals["value"] = str(mrsvals[index])
                             routeVals["key"] = str(item)
-                            self.logger.debug(f"Route item: {routeVals}")
+                            self.logger.debug("Route item: %s", routeVals)
                 else:
-                    self.logger.warning(f"Either val or type not defined. Key: {str(item)}, Type: {mrstypes}, Val: {mrsvals}")
+                    self.logger.warning("Either val or type not defined. Key: %s, Type: %s, Val: %s", str(item), mrstypes, mrsvals)
         self.scannedRoutes.append(str(connID))
         return ""
 
@@ -472,7 +471,7 @@ class PolicyService(RDFHelper, Timing, BWService):
 
     def parsel3Request(self, gIn, returnout, switchName):
         """Parse Layer 3 Delta Request."""
-        self.logger.info(f"Lets try to get connection ID subject for {self.prefixes['main']}")
+        self.logger.info("Lets try to get connection ID subject for %s", self.prefixes["main"])
         for iptype in ["ipv4", "ipv6"]:
             uri = f"{self.prefixes['main']}-{iptype}"
             for rsttype in [
@@ -747,7 +746,7 @@ class PolicyService(RDFHelper, Timing, BWService):
 
     def parsel2Request(self, gIn, returnout, _switchName):
         """Parse L2 request."""
-        self.logger.info(f"Lets try to get connection ID subject for {self.prefixes['main']}")
+        self.logger.info("Lets try to get connection ID subject for %s", self.prefixes["main"])
         cout = self.queryGraph(
             gIn,
             URIRef(self.prefixes["main"]),
@@ -758,7 +757,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             returnout.setdefault("vsw", {})
             connOut = returnout["vsw"].setdefault(str(connectionID), {})
             self._hasTags(gIn, connectionID, connOut)
-            self.logger.info(f"This is our connection ID: {connectionID}")
+            self.logger.info("This is our connection ID: %s", connectionID)
             out = self.queryGraph(gIn, connectionID, search=URIRef(f"{self.prefixes['nml']}labelSwapping"))
             if out:
                 connOut.setdefault("_params", {}).setdefault("labelSwapping", str(out[0]))
@@ -795,7 +794,7 @@ class PolicyService(RDFHelper, Timing, BWService):
                 del tmpcopy["_params"]
                 tmpstates = dictSearch("networkstatus", tmpcopy, [], ["hasService"])
                 globst = self.identifyglobalstate(tmpstates)
-                self.logger.debug(f"Identified global state for {key} as {globst}. All states: {tmpstates}")
+                self.logger.debug("Identified global state for %s as %s. All states: %s", key, globst, tmpstates)
                 self.newActive["output"]["vsw"][key]["_params"]["networkstatus"] = globst
 
     def _deltaStatePorts(self, hostEntry, hostname, hostport):
@@ -894,12 +893,12 @@ class PolicyService(RDFHelper, Timing, BWService):
             except (OverlapException, WrongIPAddress, ServiceNotReady) as ex:
                 self.stateMachine.modelstatechanger(self.dbI, "failed", errmsg=getError(ex), **delta)
                 # If delta apply failed we return right away without writing new Active config
-                self.logger.debug(f"There was failure applying delta. Failure {ex}")
+                self.logger.debug("There was failure applying delta. Failure %s", ex)
                 # Overwrite back the model with original before failure.
                 currentGraph = copy.deepcopy(gCopy)
-            except Exception as ex:
-                self.logger.error(f"Unexpected error during delta application: {ex}")
-                self.logger.error(f"Full traceback: {traceback.format_exc()}")
+            except Exception as ex:  # noqa: BLE001  any error fails this delta only, PolicyService keeps running
+                self.logger.error("Unexpected error during delta application: %s", ex)
+                self.logger.error("Full traceback: %s", traceback.format_exc())
                 self.stateMachine.modelstatechanger(self.dbI, "failed", errmsg=getError(ex), **delta)
                 currentGraph = copy.deepcopy(gCopy)
 
@@ -918,7 +917,7 @@ class PolicyService(RDFHelper, Timing, BWService):
                 ignore={"usedIPs", "usedVLANs"},
             )
         ):
-            self.logger.debug(f"New diff: {diff}")
+            self.logger.debug("New diff: %s", diff)
         self.currentActive["output"] = copy.deepcopy(self.newActive["output"])
 
         # Check if there is any conflict with expired entities
@@ -992,9 +991,9 @@ class PolicyService(RDFHelper, Timing, BWService):
                     args = (key, instanceid)
                     break
             if not args:
-                self.logger.warning(f"Instance ID {instanceid} not found in current active config. Skipping override.")
+                self.logger.warning("Instance ID %s not found in current active config. Skipping override.", instanceid)
                 continue
-            self.logger.info(f"Applying forced override for instance {instanceid} with timestamps {timestamps}")
+            self.logger.info("Applying forced override for instance %s with timestamps %s", instanceid, timestamps)
             if args[0] == "hostqos":
                 # The model keeps a class lifetime only on the class; anywhere else it is lost and the class looks modified next run.
                 entry = newconf["hostqos"][instanceid]
@@ -1034,7 +1033,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             if fname.endswith(".tmp"):
                 continue
             fullpath = os.path.join(fnewdir, fname)
-            self.logger.info(f"Processing delta {fullpath}")
+            self.logger.info("Processing delta %s", fullpath)
             out = self.acceptDelta(fullpath)
             # Write output to a new file in finished directory
             self.siteDB.saveContent(os.path.join(ffinishdir, fname), out)
@@ -1066,7 +1065,7 @@ class PolicyService(RDFHelper, Timing, BWService):
                 continue
             if key not in ["reduction", "addition"]:
                 continue
-            self.logger.debug(f"Adding Content {value} for key {key}")
+            self.logger.debug("Adding Content %s for key %s", value, key)
             with tempfile.NamedTemporaryFile(delete=False, mode="w+") as fd:
                 tmpFile = fd.name
                 try:
@@ -1079,7 +1078,7 @@ class PolicyService(RDFHelper, Timing, BWService):
 
     def _addAllPendingDeltas(self, currentGraph):
         """Add all accepted deltas to the current graph."""
-        self.logger.info(f"Adding all accepted deltas to the current graph, not older than {DELTA_COMMIT_TIMEOUT} seconds")
+        self.logger.info("Adding all accepted deltas to the current graph, not older than %s seconds", DELTA_COMMIT_TIMEOUT)
         for delta in self.dbI.get(
             "deltas",
             search=[
@@ -1089,17 +1088,17 @@ class PolicyService(RDFHelper, Timing, BWService):
             limit=50,
         ):
             delta["content"] = evaldict(delta["content"])
-            self.logger.debug(f"Adding delta {delta['uid']} to current graph")
+            self.logger.debug("Adding delta %s to current graph", delta["uid"])
             currentGraph = self._addDeltasToModel(currentGraph, delta["content"])
         # We also need to add all committing, committed, activating
         for state in ["committing", "committed", "activating"]:
-            self.logger.info(f"Adding all {state} deltas to the current graph")
+            self.logger.info("Adding all %s deltas to the current graph", state)
             # We limit to 50 deltas, so we do not overload the system
             # This is needed for cases when we have multiple deltas in committing state
             # and we want to apply them all at once.
             for delta in self.dbI.get("deltas", search=[["state", state]], limit=50):
                 delta["content"] = evaldict(delta["content"])
-                self.logger.debug(f"Adding delta {delta['uid']} to current graph")
+                self.logger.debug("Adding delta %s to current graph", delta["uid"])
                 currentGraph = self._addDeltasToModel(currentGraph, delta["content"])
         return currentGraph
 
@@ -1116,7 +1115,7 @@ class PolicyService(RDFHelper, Timing, BWService):
         self.currentActive["output"]["usedVLANs"] = activeDeltasDB["output"].get("usedVLANs", {})
         self.newActive = {"output": {}}
         fileContent = self.siteDB.getFileContentAsJson(deltapath)
-        self.logger.info(f"Called Accept Delta. Content Location: {deltapath}")
+        self.logger.info("Called Accept Delta. Content Location: %s", deltapath)
         self.siteDB.removeFile(deltapath)
         toDict = dict(fileContent)
         toDict["State"] = "accepting"
@@ -1128,19 +1127,19 @@ class PolicyService(RDFHelper, Timing, BWService):
             try:
                 self.conflictChecker.checkConflicts(self, self.newActive["output"], self.currentActive["output"], True)
             except (OverlapException, WrongIPAddress, ServiceNotReady) as ex:
-                self.logger.info(f"There was failure accepting delta. Failure {ex}")
+                self.logger.info("There was failure accepting delta. Failure %s", ex)
                 toDict["State"] = "failed"
                 toDict["Error"] = getError(ex)
                 self.stateMachine.failed(self.dbI, toDict)
                 return toDict
-            except Exception as ex:
-                self.logger.error(f"Unexpected error during delta acceptance: {ex}")
-                self.logger.error(f"Full traceback: {traceback.format_exc()}")
+            except Exception as ex:  # noqa: BLE001  any error fails this delta only, PolicyService keeps running
+                self.logger.error("Unexpected error during delta acceptance: %s", ex)
+                self.logger.error("Full traceback: %s", traceback.format_exc())
                 toDict["State"] = "failed"
                 toDict["Error"] = getError(ex)
                 self.stateMachine.failed(self.dbI, toDict)
                 return toDict
-        except (IOError, NotFoundError) as ex:
+        except (OSError, NotFoundError) as ex:
             toDict["State"] = "failed"
             toDict["Error"] = getError(ex)
             self.stateMachine.failed(self.dbI, toDict)
@@ -1167,8 +1166,8 @@ def execute(config=None, args=None):
                     raise Exception(f"Delta {args.deltaid} not found in database")
                 delta = delta[0]
                 delta["content"] = evaldict(delta["content"])
-                tmpfd = tempfile.NamedTemporaryFile(delete=False, mode="w+")
-                tmpfd.close()
+                with tempfile.NamedTemporaryFile(delete=False, mode="w+") as tmpfd:
+                    pass
                 policer.siteDB.saveContent(tmpfd.name, delta)
                 out = policer.acceptDelta(tmpfd.name)
                 pprint.pprint(out)

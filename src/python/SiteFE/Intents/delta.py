@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Path builder delta generation: N-Triples addition delta for a resolved connection."""
 
 from rdflib import RDF, Graph, Literal, Namespace, URIRef

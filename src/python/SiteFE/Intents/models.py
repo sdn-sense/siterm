@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Path builder request models, RFC 9457 problem helper and JSON schema."""
 
 import ipaddress

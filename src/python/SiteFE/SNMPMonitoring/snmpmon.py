@@ -29,7 +29,7 @@ from prometheus_client import CollectorRegistry, Enum, Gauge, Info, generate_lat
 from SiteRMLibs.ArchifyTopology import portKey
 from SiteRMLibs.Backends.generalFunctions import operStatusHealthy
 from SiteRMLibs.Backends.main import Switch
-from SiteRMLibs.CustomExceptions import SNMP_TIMEOUT, SNMP_UNKNOWN_OID
+from SiteRMLibs.CustomExceptions import SNMP_TIMEOUT, SNMP_UNKNOWN_OID, NoOptionError, NoSectionError
 from SiteRMLibs.DefaultParams import (
     BGP_MONITORING_DOWN_TIMEOUT,
     SERVICE_DEAD_TIMEOUT,
@@ -60,7 +60,7 @@ class Topology:
         self.config = config
         self.sitename = sitename
         self.logger = getLoggingObject(config=self.config, service="SNMPMonitoring")
-        self.dbI = getVal(getDBConn("SNMPMonitoring", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("SNMPMonitoring", self), sitename=self.sitename)
         self.diragent = contentDB()
         self.topodir = os.path.join(self.config.get(sitename, "privatedir"), "Topology")
 
@@ -370,7 +370,7 @@ class ActiveWrapper:
     def loopActKey(self, tkey, out):
         """Loop over vsw/rst key"""
         for key, vals in out.get("output", {}).get(tkey, {}).items():
-            self._activeLooper(vals, **{"action": tkey, "key0": key, "level": 0})
+            self._activeLooper(vals, action=tkey, key0=key, level=0)
 
     def generateReport(self, out):
         """Generate output"""
@@ -389,7 +389,7 @@ class PromOut:
         self.config = config
         self.sitename = sitename
         self.logger = getLoggingObject(config=self.config, service="SNMPMonitoring")
-        self.dbI = getVal(getDBConn("SNMPMonitoring", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("SNMPMonitoring", self), sitename=self.sitename)
         self.diragent = contentDB()
         self.timenow = int(getUTCnow())
         self.activeAPI = ActiveWrapper()
@@ -444,7 +444,7 @@ class PromOut:
         for hostname, hostDict in self.diskMonitor.items():
             for fs, stats in hostDict.get("Values", {}).items():
                 tmpfs = fs
-                if "Mounted_on" in stats and stats["Mounted_on"]:
+                if stats.get("Mounted_on"):
                     tmpfs = stats["Mounted_on"]
                 for key, val in stats.items():
                     labels = {"filesystem": tmpfs, "key": key, "hostname": hostname}
@@ -480,13 +480,13 @@ class PromOut:
         for host, hostDict in getAllHosts(self.dbI).items():
             hostDict["hostinfo"] = self.diragent.getFileContentAsJson(hostDict["hostinfo"])
             if int(self.timenow - hostDict["updatedate"]) > SERVICE_DOWN_TIMEOUT:
-                self.logger.warning(f"Host {host} did not update in the last {SERVICE_DOWN_TIMEOUT // 60} minutes. Skipping.")
+                self.logger.warning("Host %s did not update in the last %s minutes. Skipping.", host, SERVICE_DOWN_TIMEOUT // 60)
                 continue
-            if "CertInfo" in hostDict.get("hostinfo", {}).keys():
+            if "CertInfo" in hostDict.get("hostinfo", {}):
                 for key in ["notAfter", "notBefore"]:
                     keys = {"hostname": host, "Key": key}
                     agentCertValid.labels(**keys).set(hostDict["hostinfo"]["CertInfo"].get(key, 0))
-            if "ArpInfo" in hostDict.get("hostinfo", {}).keys() and hostDict["hostinfo"]["ArpInfo"].get("arpinfo"):
+            if "ArpInfo" in hostDict.get("hostinfo", {}) and hostDict["hostinfo"]["ArpInfo"].get("arpinfo"):
                 self._addHostArpInfo(arpState, host, hostDict["hostinfo"]["ArpInfo"]["arpinfo"])
 
     def __getSwitchErrors(self, registry):
@@ -550,7 +550,7 @@ class PromOut:
         for item in bgpData:
             bgpLastScan.labels(hostname=item["hostname"]).set(item["updatedate"])
             if int(self.timenow - item["updatedate"]) > BGP_MONITORING_DOWN_TIMEOUT:
-                self.logger.warning(f"BGP monitoring for {item['hostname']} did not update in the last {BGP_MONITORING_DOWN_TIMEOUT // 60} minutes. Skipping.")
+                self.logger.warning("BGP monitoring for %s did not update in the last %s minutes. Skipping.", item["hostname"], BGP_MONITORING_DOWN_TIMEOUT // 60)
                 continue
             out = evaldict(item.get("output", {}))
             vrf = out.get("vrf") or ""
@@ -605,7 +605,7 @@ class PromOut:
             if not isPseudoHost:
                 snmpLastScan.labels(hostname=item["hostname"]).set(item["updatedate"])
             if int(self.timenow - item["updatedate"]) > SERVICE_DOWN_TIMEOUT:
-                self.logger.warning(f"SNMP {item['hostname']} did not update in the last {SERVICE_DOWN_TIMEOUT // 60} minutes. Skipping.")
+                self.logger.warning("SNMP %s did not update in the last %s minutes. Skipping.", item["hostname"], SERVICE_DOWN_TIMEOUT // 60)
                 continue
             out = evaldict(item.get("output", {}))
             # Skip hostnamemem- and hostnamedisk- devices. This is covered in __memStats/__diskStats
@@ -619,15 +619,13 @@ class PromOut:
                 if key == "macs":
                     if "vlans" in val:
                         for key1, macs in val["vlans"].items():
-                            incr = 0
-                            for macaddr in macs:
+                            for incr, macaddr in enumerate(macs):
                                 labels = {
                                     "vlan": key1,
                                     "hostname": item["hostname"],
                                     "incr": str(incr),
                                 }
                                 macState.labels(**labels).info({"macaddress": macaddr})
-                                incr += 1
                     continue
                 keys = {
                     "ifDescr": val.get("ifDescr", ""),
@@ -693,7 +691,7 @@ class PromOut:
             if not netstatus:
                 netstatus = "unset"
             netState.labels(**genStatusLabels(item)).state(netstatus)
-            if "uri" in item and item["uri"]:
+            if item.get("uri"):
                 for key in [
                     "availableCapacity",
                     "granularity",
@@ -788,7 +786,7 @@ class SNMPMonitoring(Warnings):
         self.logger = getLoggingObject(config=self.config, service="SNMPMonitoring")
         self.sitename = sitename
         self.switch = Switch(config, sitename)
-        self.dbI = getVal(getDBConn("SNMPMonitoring", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("SNMPMonitoring", self), sitename=self.sitename)
         self.diragent = contentDB()
         self.switches = {}
         self.session = None
@@ -817,13 +815,13 @@ class SNMPMonitoring(Warnings):
         self.hostconf[host] = self.switch.plugin.getHostConfig(host)
         if self.config.config["MAIN"].get(host, {}).get("external_snmp", ""):
             snmphost = self.config.config["MAIN"][host]["external_snmp"]
-            self.logger.info(f"SNMP Scan skipped for {host}. Remote endpoint defined: {snmphost}")
+            self.logger.info("SNMP Scan skipped for %s. Remote endpoint defined: %s", host, snmphost)
             return
         if "snmp_monitoring" not in self.hostconf[host]:
-            self.logger.info(f"Ansible host: {host} config does not have snmp_monitoring parameters")
+            self.logger.info("Ansible host: %s config does not have snmp_monitoring parameters", host)
             return
         if "session_vars" not in self.hostconf[host]["snmp_monitoring"]:
-            self.logger.info(f"Ansible host: {host} config does not have session_vars parameters")
+            self.logger.info("Ansible host: %s config does not have session_vars parameters", host)
             return
         # easysnmp does not support ipv6 and will fail with ValueError (unable to unpack)
         # To avoid this, we will bypass ipv6 check if error is raised.
@@ -860,7 +858,7 @@ class SNMPMonitoring(Warnings):
         # FRR - runs on top of linux, so we will get mac addresses via ansible
         updatedate = self.switch.switches.get("output", {}).get(host, {}).get("dbinfo", {}).get("updatedate", 0)
         if (getUTCnow() - updatedate) > 1200:
-            self.logger.info(f"[{host}]: Forcing ansible to update device information")
+            self.logger.info("[%s]: Forcing ansible to update device information", host)
             self.switch.deviceUpdate(self.sitename, host)
         self.switch.getinfo()
         mactable = self.switch.output.get("mactable", {}).get(host, {})
@@ -892,7 +890,7 @@ class SNMPMonitoring(Warnings):
         try:
             if int(vlan) in self.config.get(host, "vlan_range_list"):
                 return True
-        except Exception:
+        except (ValueError, TypeError, KeyError, AttributeError, NoOptionError, NoSectionError):
             return False
         return False
 
@@ -963,7 +961,7 @@ class SNMPMonitoring(Warnings):
             for key in self.config["MAIN"]["snmp"]["mibs"]:
                 allvals = self._getSNMPVals(key, host)
                 if len(self.lastrunwarnings) > 3:
-                    self.logger.error(f"[{host}]: Too many SNMP errors ({self.lastrunwarnings}), skipping further SNMP queries")
+                    self.logger.error("[%s]: Too many SNMP errors (%s), skipping further SNMP queries", host, self.lastrunwarnings)
                     break
                 for item in allvals:
                     index = item.oid_index
@@ -971,17 +969,17 @@ class SNMPMonitoring(Warnings):
                     out[index][key] = item.value.replace("\x00", "")
             out["macs"] = macs[host]
             self._writeToDB(host, out)
-        self.logger.info(f"[{self.sitename}]: SNMP Monitoring finished for {len(self.switches)} switches")
+        self.logger.info("[%s]: SNMP Monitoring finished for %s switches", self.sitename, len(self.switches))
         # Get Memory and Disk Statistics
         self.getMemStats()
-        self.logger.info(f"[{self.sitename}]: Memory statistics written to DB")
+        self.logger.info("[%s]: Memory statistics written to DB", self.sitename)
         self.getDiskStats()
-        self.logger.info(f"[{self.sitename}]: Disk statistics written to DB")
+        self.logger.info("[%s]: Disk statistics written to DB", self.sitename)
         # Set Prometheus output
         self.prom.metrics()
         # Set Topology json
         self.topo.gettopology()
-        self.logger.info(f"[{self.sitename}]: Topology map written to DB")
+        self.logger.info("[%s]: Topology map written to DB", self.sitename)
 
 
 def execute(config=None, args=None):

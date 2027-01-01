@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # pylint: disable=too-many-locals,too-many-arguments,too-many-positional-arguments
 """Host QoS intents: resolve requests, check parsed classes and list a host's classes; placement and shares live in network."""
 

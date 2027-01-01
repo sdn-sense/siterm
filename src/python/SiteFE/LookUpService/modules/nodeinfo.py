@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # pylint: disable=line-too-long
 """
     Add Node Information to MRML
@@ -22,11 +21,7 @@ def ignoreInterface(intfKey, intfDict, hostinfo):
     If int dict does not have switch/switch_port defined - ignored
     """
     returnMsg = False
-    if intfKey.endswith("-ifb"):
-        returnMsg = True
-    elif "switch" not in list(intfDict.keys()):
-        returnMsg = True
-    elif "switch_port" not in list(intfDict.keys()):
+    if intfKey.endswith("-ifb") or "switch" not in list(intfDict.keys()) or "switch_port" not in list(intfDict.keys()):
         returnMsg = True
     if intfKey not in hostinfo.get("Summary", {}).get("config", {}).get("agent", {}).get("interfaces", []):
         returnMsg = True
@@ -50,7 +45,7 @@ class NodeInfo:
         """Record all host used vlans"""
         # Record used vlans
         for _intfKey, intfDict in list(nodeDict.get("hostinfo", {}).get("NetInfo", {}).get("interfaces", {}).items()):
-            if "vlans" in intfDict and intfDict["vlans"]:
+            if intfDict.get("vlans"):
                 for _vlanName, vlanDict in list(intfDict["vlans"].items()):
                     vlanid = vlanDict.get("vlanid", None)
                     if vlanid is None:
@@ -172,7 +167,7 @@ class NodeInfo:
 
         # BANDWIDTH Service for INTERFACE
         # ==========================================================================================
-        if "bwParams" in intfDict and intfDict["bwParams"]:
+        if intfDict.get("bwParams"):
             # Host QoS classes commit part of the NIC; SENSE-O must not offer it again for VLAN paths.
             used = self.hostQoSShares.get((hostname, intf), 0)
             for key in ("reservableCapacity", "availableCapacity"):
@@ -185,20 +180,13 @@ class NodeInfo:
         if "capacity" in list(intfDict.keys()):
             self._mrsLiteral(bws, "capacity", intfDict["capacity"])
         if "vlan_range_list" in list(intfDict.keys()):
-            self.addVlanRange(
-                **{
-                    "newuri": newuri,
-                    "name": "vlan-range",
-                    "schema": "#vlan",
-                    "values": intfDict["vlan_range_list"],
-                }
-            )
+            self.addVlanRange(newuri=newuri, name="vlan-range", schema="#vlan", values=intfDict["vlan_range_list"])
             vlanRange = self.filterOutAvailbVlans(hostname, intfDict["vlan_range_list"])
             if not vlanRange:
                 self.addWarning(f"VLAN Range for {hostname}:{intf} is not available or remaining vlans is empty.", code=NODE_VLAN_RANGE_EXHAUSTED)
 
         self.shared = "notshared"
-        if "shared" in intfDict and intfDict["shared"]:
+        if intfDict.get("shared"):
             self.shared = "shared"
         self._mrsLiteral(newuri, "type", self.shared)
 

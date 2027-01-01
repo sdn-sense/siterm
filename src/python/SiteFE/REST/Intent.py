@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # pylint: disable=line-too-long, too-many-arguments, too-many-positional-arguments, too-many-locals, too-many-return-statements, broad-exception-caught
 """
 Path builder (intents) API Calls

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # pylint: disable=C0301
 """
     Add/Reduce deltas from MRML
@@ -169,7 +168,8 @@ class DeltaInfo:
                     ipkey,
                     val,
                     uri,
-                    **{"labeluri": ipdict.get("uri", ""), "delta": True},
+                    labeluri=ipdict.get("uri", ""),
+                    delta=True,
                 )
                 self._addParams(ipdict, ipdict.get("uri", ""), True)
 
@@ -203,7 +203,7 @@ class DeltaInfo:
                         uri=portDict["uri"],
                     )
                     self._addIsAlias(uri=portDict["uri"], isAlias=portDict.get("isAlias"))
-                    if key in self.switch.switches["output"].keys():
+                    if key in self.switch.switches["output"]:
                         self._addPortSwitchingSubnet(
                             hostname=key,
                             portName=port,
@@ -223,7 +223,7 @@ class DeltaInfo:
         """Add Route tables"""
         for host, vals in self.activeDeltas.get("output", {}).get("RoutingMapping", {}).items():
             for routeTable, iptypes in vals.get("providesRoutingTable", {}).items():
-                for iptype in iptypes.keys():
+                for iptype in iptypes:
                     self._addRoutingTable(hostname=host, rstname=f"rst-{iptype}", rtableuri=routeTable)
                     routedict = self.activeDeltas.get("output", {}).get("rst", {}).get(routeTable, {}).get(host, {}).get(iptype, {})
                     self._addParams(routedict, routeTable)
@@ -239,26 +239,21 @@ class DeltaInfo:
         """Add individual routes"""
         for host, vals in self.activeDeltas.get("output", {}).get("RoutingMapping", {}).items():
             for routeTable, iptypes in vals.get("providesRoute", {}).items():
-                for iptype in iptypes.keys():
+                for iptype in iptypes:
                     routedict = self.activeDeltas.get("output", {}).get("rst", {}).get(routeTable, {}).get(host, {}).get(iptype, {})
                     self._addParams(routedict, routeTable)
                     rtableuri = routedict.get("belongsToRoutingTable", "")
                     self._addParams(routedict, rtableuri)
                     for route, routeInfo in routedict.get("hasRoute", {}).items():
                         self._addProvidesRoute(hostname=host, rstname=f"rst-{iptype}", routeuri=route)
-                        self._addBandwidthServiceRoute(
-                            **{
-                                "routeuri": route,
-                                "uri": routedict.get("hasService", {}).get("uri", ""),
-                            }
-                        )
+                        self._addBandwidthServiceRoute(routeuri=route, uri=routedict.get("hasService", {}).get("uri", ""))
                         self.addNetworkStatus(
                             routedict.get("hasService", {}),
                             routedict.get("hasService", {}).get("uri", ""),
                         )
                         self._addBandwidthServiceParams(**routedict.get("hasService", {}))
                         for key, val in routeInfo.items():
-                            for _, entrVal in val.items():
+                            for entrVal in val.values():
                                 netadd = {
                                     "hostname": host,
                                     "rstname": f"rst-{iptype}",
@@ -275,7 +270,7 @@ class DeltaInfo:
         """Append all deltas to Model."""
         # Virtual Switching Info
         for host, vals in self.activeDeltas.get("output", {}).get("SubnetMapping", {}).items():
-            for subnet in vals.get("providesSubnet", {}).keys():
+            for subnet in vals.get("providesSubnet", {}):
                 svcService = self._addSwitchingService(hostname=host, vsw=host)
                 subnetUri = subnet.split(svcService)[1]
                 uri = self._addSwitchingSubnet(hostname=host, vsw=host, subnet=subnetUri)

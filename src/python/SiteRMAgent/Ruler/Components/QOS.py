@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # pylint: disable=line-too-long
 """
 Throughput fairshare calculation:
@@ -149,7 +148,7 @@ class QOS:  # pylint: disable=too-many-public-methods
         """Get vlan qos dict"""
         self.activeL2 = []
         for actkey in ["vsw", "kube", "singleport"]:
-            for _key, vals in self.activeDeltas.get("output", {}).get(actkey, {}).items():
+            for vals in self.activeDeltas.get("output", {}).get(actkey, {}).values():
                 if self.hostname not in vals:
                     continue
                 if not self._started(vals):
@@ -183,7 +182,7 @@ class QOS:  # pylint: disable=too-many-public-methods
     def calculateTotalPerInterface(self, useMasterIntf=False):
         """Calculate total allocated per interface (or per master interface)"""
         for intf, intfDict in self.activeNow.items():
-            for _, bwDict in intfDict.items():
+            for bwDict in intfDict.values():
                 self.params.setdefault(bwDict["master_intf"], {})
                 self.params[bwDict["master_intf"]].setdefault("total_allocated", 0)
                 self.params[bwDict["master_intf"]].setdefault("total_requests", 0)
@@ -366,14 +365,11 @@ class QOS:  # pylint: disable=too-many-public-methods
             # In case it is: guaranteedCapped,softCapped,bestEffort - we add diff class
             if reqclass == "guaranteedCapped":
                 outlines.append(f"{intfLine} {outrate}{outtype}\n")
-            elif reqclass == "softCapped":
+            elif reqclass in ("softCapped", "bestEffort"):
                 outlines.append(f"{intfLine} ##REPLACEME##mbit\n")
                 outlines.append(f"  class default rate {outrate}{outtype}\n")
                 # interface vlan.2074 bond0-2074 bidirectional rate 20gbit
                 #   class default commit 100mbit
-            elif reqclass == "bestEffort":
-                outlines.append(f"{intfLine} ##REPLACEME##mbit\n")
-                outlines.append(f"  class default rate {outrate}{outtype}\n")
             else:
                 outlines.append(f"{intfLine} {outrate}{outtype}\n")
                 outlines.append(f"  class default rate {outrate}{outtype}\n")

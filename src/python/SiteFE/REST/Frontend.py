@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # pylint: disable=line-too-long
 """
 Frontend API Calls
@@ -57,11 +56,9 @@ router = APIRouter()
     description=("Checks if the API is alive and responsive. It does not check readiness or liveness."),
     tags=["Frontend"],
     responses={
-        **{
-            200: {
-                "description": "API is alive.",
-                "content": {"application/json": {"example": {"status": "alive"}}},
-            },
+        200: {
+            "description": "API is alive.",
+            "content": {"application/json": {"example": {"status": "alive"}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -86,15 +83,13 @@ async def checkAPIHealth(
     description=("Checks if the API is ready to serve requests. It requires to wait for LookupService and ProvisioningService to be ready after first run."),
     tags=["Frontend"],
     responses={
-        **{
-            200: {
-                "description": "API is ready.",
-                "content": {"application/json": {"example": {"status": "ready"}}},
-            },
-            503: {
-                "description": "API is not ready to serve requests.",
-                "content": {"application/json": {"example": {"detail": "API is not ready to serve requests."}}},
-            },
+        200: {
+            "description": "API is ready.",
+            "content": {"application/json": {"example": {"status": "ready"}}},
+        },
+        503: {
+            "description": "API is not ready to serve requests.",
+            "content": {"application/json": {"example": {"detail": "API is not ready to serve requests."}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -124,9 +119,7 @@ async def checkAPIReady(
     description=("Returns the token-issuing authentication methods offered by the frontend (M2M and USERPASS)."),
     tags=["Frontend"],
     responses={
-        **{
-            200: {"description": "Authentication method successfully returned.", "content": {"application/json": {"example": {"auth_method": "M2M"}}}},
-        },
+        200: {"description": "Authentication method successfully returned.", "content": {"application/json": {"example": {"auth_method": "M2M"}}}},
         **DEFAULT_RESPONSES,
     },
 )
@@ -156,16 +149,14 @@ async def getAuthMethod(request: Request, deps=Depends(apiPublicDeps), _forbid=D
     description=("Checks if the API Liveness is functioning correctly. Possible values: ok, error, disabled, unknown."),
     tags=["Frontend"],
     responses={
-        **{
-            200: {
-                "description": "Liveness status",
-                "content": {"application/json": {"example": {"status": "ok"}}},
-            },
+        200: {
+            "description": "Liveness status",
+            "content": {"application/json": {"example": {"status": "ok"}}},
         },
         **DEFAULT_RESPONSES,
     },
 )
-async def checkAPILiveness(
+def checkAPILiveness(
     request: Request,
     _deps=Depends(apiReadDeps),
     _forbid=Depends(forbidExtraQueryParams()),
@@ -193,16 +184,14 @@ async def checkAPILiveness(
     description=("Checks if the API is ready to serve requests. Possible values: ok, error, disabled, unknown."),
     tags=["Frontend"],
     responses={
-        **{
-            200: {
-                "description": "API is ready.",
-                "content": {"application/json": {"example": {"status": "ok"}}},
-            }
+        200: {
+            "description": "API is ready.",
+            "content": {"application/json": {"example": {"status": "ok"}}},
         },
         **DEFAULT_RESPONSES,
     },
 )
-async def checkAPIReadiness(
+def checkAPIReadiness(
     request: Request,
     _deps=Depends(apiReadDeps),
     _forbid=Depends(forbidExtraQueryParams()),
@@ -230,15 +219,13 @@ async def checkAPIReadiness(
     description=("Returns the sitename configured in the system."),
     tags=["Frontend"],
     responses={
-        **{
-            200: {
-                "description": "Site name successfully returned.",
-                "content": {"application/json": {"example": ["T1_US_ESnet"]}},
-            },
-            404: {
-                "description": "No site configured in the system.",
-                "content": {"application/json": {"example": {"detail": "No site configured in the system."}}},
-            },
+        200: {
+            "description": "Site name successfully returned.",
+            "content": {"application/json": {"example": ["T1_US_ESnet"]}},
+        },
+        404: {
+            "description": "No site configured in the system.",
+            "content": {"application/json": {"example": {"detail": "No site configured in the system."}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -275,240 +262,238 @@ async def getAllSites(
     description=("Returns the frontend configuration in JSON format. "),
     tags=["Frontend"],
     responses={
-        **{
-            200: {
-                "description": "Frontend configuration successfully returned. This configuration is similar to the one used in github rm-configs repo (with preset-defaults).",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "T9_US_SITENAME": {
-                                "domain": "sdn-sense.net",
-                                "latitude": 32.882648,
-                                "longitude": -117.234579,
-                                "plugin": "raw",
-                                "privatedir": "/opt/siterm/config/T9_US_SITENAME/",
-                                "switch": ["switchname1"],
-                                "year": 2025,
-                            },
-                            "switchname1": {
-                                "ports": {
-                                    "Pc500": {
-                                        "capacity": 800000,
-                                        "isAlias": "urn:ogf:network:sense-isAlias-sdn-sense.dev:2025:switchname2:PortChannel500",
-                                        "wanlink": True,
-                                        "vlan_range": ["3611-3619"],
-                                        "vlan_range_list": [
-                                            3616,
-                                            3617,
-                                            3618,
-                                            3619,
-                                            3611,
-                                            3612,
-                                            3613,
-                                            3614,
-                                            3615,
-                                        ],
-                                    },
-                                    "Pc502": {
-                                        "capacity": 400000,
-                                        "isAlias": "urn:ogf:network:sense-isAlias-sdn-sense.dev:2025:switchname2:Port-Channel502",
-                                        "wanlink": True,
-                                        "vlan_range": ["3611-3619"],
-                                        "vlan_range_list": [
-                                            3616,
-                                            3617,
-                                            3618,
-                                            3619,
-                                            3611,
-                                            3612,
-                                            3613,
-                                            3614,
-                                            3615,
-                                        ],
-                                    },
+        200: {
+            "description": "Frontend configuration successfully returned. This configuration is similar to the one used in github rm-configs repo (with preset-defaults).",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "T9_US_SITENAME": {
+                            "domain": "sdn-sense.net",
+                            "latitude": 32.882648,
+                            "longitude": -117.234579,
+                            "plugin": "raw",
+                            "privatedir": "/opt/siterm/config/T9_US_SITENAME/",
+                            "switch": ["switchname1"],
+                            "year": 2025,
+                        },
+                        "switchname1": {
+                            "ports": {
+                                "Pc500": {
+                                    "capacity": 800000,
+                                    "isAlias": "urn:ogf:network:sense-isAlias-sdn-sense.dev:2025:switchname2:PortChannel500",
+                                    "wanlink": True,
+                                    "vlan_range": ["3611-3619"],
+                                    "vlan_range_list": [
+                                        3616,
+                                        3617,
+                                        3618,
+                                        3619,
+                                        3611,
+                                        3612,
+                                        3613,
+                                        3614,
+                                        3615,
+                                    ],
                                 },
-                                "vlan_range": ["3611-3619"],
-                                "vsw": "switchname1",
-                                "vswmp": "switchname1_mp",
-                                "qos_policy": {
-                                    "traffic_classes": {
-                                        "default": 1,
-                                        "bestEffort": 2,
-                                        "softCapped": 4,
-                                        "guaranteedCapped": 7,
-                                    },
-                                    "max_policy_rate": "268000",
-                                    "burst_size": "256",
-                                },
-                                "rate_limit": False,
-                                "vlan_range_list": [
-                                    3616,
-                                    3617,
-                                    3618,
-                                    3619,
-                                    3611,
-                                    3612,
-                                    3613,
-                                    3614,
-                                    3615,
-                                ],
-                                "all_vlan_range_list": [
-                                    3616,
-                                    3617,
-                                    3618,
-                                    3619,
-                                    3611,
-                                    3612,
-                                    3613,
-                                    3614,
-                                    3615,
-                                ],
-                            },
-                            "general": {
-                                "logLevel": "DEBUG",
-                                "privatedir": "/opt/siterm/config/",
-                                "probes": ["https_v4_siterm_2xx"],
-                                "sitename": "T9_US_SITENAME",
-                                "webdomain": "https://web.sdn-sense.net:443",
-                                "logDir": "/var/log/siterm-site-fe/",
-                            },
-                            "ansible": {
-                                "private_data_dir": "/opt/siterm/config/ansible/sense/",
-                                "inventory": "/opt/siterm/config/ansible/sense/inventory/inventory.yaml",
-                                "inventory_host_vars_dir": "/opt/siterm/config/ansible/sense/inventory/host_vars/",
-                                "rotate_artifacts": 100,
-                                "ignore_logging": False,
-                                "verbosity": 0,
-                                "debug": False,
-                            },
-                            "debuggers": {
-                                "iperf-server": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "minport": 40000,
-                                    "maxports": 2000,
-                                    "defaults": {"onetime": True},
-                                },
-                                "iperf-client": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "minstreams": 1,
-                                    "maxstreams": 16,
-                                    "defaults": {"onetime": True, "streams": 1},
-                                },
-                                "fdt-client": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "minstreams": 1,
-                                    "maxstreams": 16,
-                                    "defaults": {"onetime": True, "streams": 1},
-                                },
-                                "fdt-server": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "minport": 42000,
-                                    "maxports": 2000,
-                                    "defaults": {"onetime": True},
-                                },
-                                "ethr-server": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "minport": 44000,
-                                    "maxports": 2000,
-                                    "defaults": {"onetime": True},
-                                },
-                                "ethr-client": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "minstreams": 1,
-                                    "maxstreams": 16,
-                                    "defaults": {"onetime": True, "streams": 1},
-                                },
-                                "rapid-ping": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "maxmtu": 9000,
-                                    "mininterval": 0.2,
-                                    "maxtimeout": 3600,
-                                    "defaults": {"packetsize": 64},
-                                },
-                                "rapid-pingnet": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "maxtimeout": 600,
-                                    "maxcount": 100,
-                                    "defaults": {"onetime": True, "count": 10, "timeout": 5},
-                                },
-                                "arp-table": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "defaults": {"onetime": True},
-                                },
-                                "tcpdump": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "defaults": {"onetime": True},
-                                },
-                                "traceroute": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "defaults": {"onetime": True},
-                                },
-                                "traceroutenet": {
-                                    "deftime": 600,
-                                    "maxruntime": 86400,
-                                    "defaults": {"onetime": True},
+                                "Pc502": {
+                                    "capacity": 400000,
+                                    "isAlias": "urn:ogf:network:sense-isAlias-sdn-sense.dev:2025:switchname2:Port-Channel502",
+                                    "wanlink": True,
+                                    "vlan_range": ["3611-3619"],
+                                    "vlan_range_list": [
+                                        3616,
+                                        3617,
+                                        3618,
+                                        3619,
+                                        3611,
+                                        3612,
+                                        3613,
+                                        3614,
+                                        3615,
+                                    ],
                                 },
                             },
-                            "prefixes": {
-                                "mrs": "http://schemas.ogf.org/mrs/2013/12/topology#",
-                                "nml": "http://schemas.ogf.org/nml/2013/03/base#",
-                                "owl": "http://www.w3.org/2002/07/owl#",
-                                "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
-                                "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
-                                "schema": "http://schemas.ogf.org/nml/2012/10/ethernet",
-                                "sd": "http://schemas.ogf.org/nsi/2013/12/services/definition#",
-                                "site": "urn:ogf:network",
-                                "xml": "http://www.w3.org/XML/1998/namespace#",
-                                "xsd": "http://www.w3.org/2001/XMLSchema#",
+                            "vlan_range": ["3611-3619"],
+                            "vsw": "switchname1",
+                            "vswmp": "switchname1_mp",
+                            "qos_policy": {
+                                "traffic_classes": {
+                                    "default": 1,
+                                    "bestEffort": 2,
+                                    "softCapped": 4,
+                                    "guaranteedCapped": 7,
+                                },
+                                "max_policy_rate": "268000",
+                                "burst_size": "256",
                             },
-                            "servicedefinitions": {
-                                "debugip": "http://services.ogf.org/nsi/2019/08/descriptions/config-debug-ip",
-                                "globalvlan": "http://services.ogf.org/nsi/2019/08/descriptions/global-vlan-exclusion",
-                                "multipoint": "http://services.ogf.org/nsi/2018/06/descriptions/l2-mp-es",
-                                "l3bgpmp": "http://services.ogf.org/nsi/2019/08/descriptions/l3-bgp-mp",
+                            "rate_limit": False,
+                            "vlan_range_list": [
+                                3616,
+                                3617,
+                                3618,
+                                3619,
+                                3611,
+                                3612,
+                                3613,
+                                3614,
+                                3615,
+                            ],
+                            "all_vlan_range_list": [
+                                3616,
+                                3617,
+                                3618,
+                                3619,
+                                3611,
+                                3612,
+                                3613,
+                                3614,
+                                3615,
+                            ],
+                        },
+                        "general": {
+                            "logLevel": "DEBUG",
+                            "privatedir": "/opt/siterm/config/",
+                            "probes": ["https_v4_siterm_2xx"],
+                            "sitename": "T9_US_SITENAME",
+                            "webdomain": "https://web.sdn-sense.net:443",
+                            "logDir": "/var/log/siterm-site-fe/",
+                        },
+                        "ansible": {
+                            "private_data_dir": "/opt/siterm/config/ansible/sense/",
+                            "inventory": "/opt/siterm/config/ansible/sense/inventory/inventory.yaml",
+                            "inventory_host_vars_dir": "/opt/siterm/config/ansible/sense/inventory/host_vars/",
+                            "rotate_artifacts": 100,
+                            "ignore_logging": False,
+                            "verbosity": 0,
+                            "debug": False,
+                        },
+                        "debuggers": {
+                            "iperf-server": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "minport": 40000,
+                                "maxports": 2000,
+                                "defaults": {"onetime": True},
                             },
-                            "snmp": {
-                                "mibs": [
-                                    "ifDescr",
-                                    "ifType",
-                                    "ifMtu",
-                                    "ifAdminStatus",
-                                    "ifOperStatus",
-                                    "ifHighSpeed",
-                                    "ifAlias",
-                                    "ifHCInOctets",
-                                    "ifHCOutOctets",
-                                    "ifInDiscards",
-                                    "ifOutDiscards",
-                                    "ifInErrors",
-                                    "ifOutErrors",
-                                    "ifHCInUcastPkts",
-                                    "ifHCOutUcastPkts",
-                                    "ifHCInMulticastPkts",
-                                    "ifHCOutMulticastPkts",
-                                    "ifHCInBroadcastPkts",
-                                    "ifHCOutBroadcastPkts",
-                                ]
+                            "iperf-client": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "minstreams": 1,
+                                "maxstreams": 16,
+                                "defaults": {"onetime": True, "streams": 1},
                             },
-                        }
+                            "fdt-client": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "minstreams": 1,
+                                "maxstreams": 16,
+                                "defaults": {"onetime": True, "streams": 1},
+                            },
+                            "fdt-server": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "minport": 42000,
+                                "maxports": 2000,
+                                "defaults": {"onetime": True},
+                            },
+                            "ethr-server": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "minport": 44000,
+                                "maxports": 2000,
+                                "defaults": {"onetime": True},
+                            },
+                            "ethr-client": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "minstreams": 1,
+                                "maxstreams": 16,
+                                "defaults": {"onetime": True, "streams": 1},
+                            },
+                            "rapid-ping": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "maxmtu": 9000,
+                                "mininterval": 0.2,
+                                "maxtimeout": 3600,
+                                "defaults": {"packetsize": 64},
+                            },
+                            "rapid-pingnet": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "maxtimeout": 600,
+                                "maxcount": 100,
+                                "defaults": {"onetime": True, "count": 10, "timeout": 5},
+                            },
+                            "arp-table": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "defaults": {"onetime": True},
+                            },
+                            "tcpdump": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "defaults": {"onetime": True},
+                            },
+                            "traceroute": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "defaults": {"onetime": True},
+                            },
+                            "traceroutenet": {
+                                "deftime": 600,
+                                "maxruntime": 86400,
+                                "defaults": {"onetime": True},
+                            },
+                        },
+                        "prefixes": {
+                            "mrs": "http://schemas.ogf.org/mrs/2013/12/topology#",
+                            "nml": "http://schemas.ogf.org/nml/2013/03/base#",
+                            "owl": "http://www.w3.org/2002/07/owl#",
+                            "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+                            "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+                            "schema": "http://schemas.ogf.org/nml/2012/10/ethernet",
+                            "sd": "http://schemas.ogf.org/nsi/2013/12/services/definition#",
+                            "site": "urn:ogf:network",
+                            "xml": "http://www.w3.org/XML/1998/namespace#",
+                            "xsd": "http://www.w3.org/2001/XMLSchema#",
+                        },
+                        "servicedefinitions": {
+                            "debugip": "http://services.ogf.org/nsi/2019/08/descriptions/config-debug-ip",
+                            "globalvlan": "http://services.ogf.org/nsi/2019/08/descriptions/global-vlan-exclusion",
+                            "multipoint": "http://services.ogf.org/nsi/2018/06/descriptions/l2-mp-es",
+                            "l3bgpmp": "http://services.ogf.org/nsi/2019/08/descriptions/l3-bgp-mp",
+                        },
+                        "snmp": {
+                            "mibs": [
+                                "ifDescr",
+                                "ifType",
+                                "ifMtu",
+                                "ifAdminStatus",
+                                "ifOperStatus",
+                                "ifHighSpeed",
+                                "ifAlias",
+                                "ifHCInOctets",
+                                "ifHCOutOctets",
+                                "ifInDiscards",
+                                "ifOutDiscards",
+                                "ifInErrors",
+                                "ifOutErrors",
+                                "ifHCInUcastPkts",
+                                "ifHCOutUcastPkts",
+                                "ifHCInMulticastPkts",
+                                "ifHCOutMulticastPkts",
+                                "ifHCInBroadcastPkts",
+                                "ifHCOutBroadcastPkts",
+                            ]
+                        },
                     }
-                },
+                }
             },
-            404: {
-                "description": "Frontend configuration file not found",
-                "content": {"application/json": {"example": {"detail": "Frontend configuration file not found for site"}}},
-            },
+        },
+        404: {
+            "description": "Frontend configuration file not found",
+            "content": {"application/json": {"example": {"detail": "Frontend configuration file not found for site"}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -541,42 +526,40 @@ async def getfeconfig(
     description=("Returns switch data stored in the database for the specified site."),
     tags=["Frontend"],
     responses={
-        **{
-            200: {
-                "description": "Returns switch data stored in the database for the specified site.",
-                "content": {
-                    "application/json": {
-                        "example": [
-                            {
-                                "id": 2,
-                                "sitename": "T9_US_JUSTASDEV",
-                                "device": "fake1",
-                                "insertdate": 1752233655,
-                                "updatedate": 1753030607,
-                                "output": '{"event_data": {"res": {"ansible_facts": {"ansible_net_interfaces": {"Pc500": {}, "Pc502": {}}}}}}',
-                            },
-                            {
-                                "id": 1,
-                                "sitename": "T2_US_UCSD_OASIS",
-                                "device": "oasis",
-                                "insertdate": 1752197919,
-                                "updatedate": 1752231421,
-                                "output": '{"event_data": {"res": {"ansible_facts": {"ansible_net_interfaces": {"6_3_1": {}, "6_3_2": {}, "Pc459": {}, "Pc500": {}, "Pc502": {}, "Pc701": {}}}}}}',
-                            },
-                        ]
-                    }
-                },
+        200: {
+            "description": "Returns switch data stored in the database for the specified site.",
+            "content": {
+                "application/json": {
+                    "example": [
+                        {
+                            "id": 2,
+                            "sitename": "T9_US_JUSTASDEV",
+                            "device": "fake1",
+                            "insertdate": 1752233655,
+                            "updatedate": 1753030607,
+                            "output": '{"event_data": {"res": {"ansible_facts": {"ansible_net_interfaces": {"Pc500": {}, "Pc502": {}}}}}}',
+                        },
+                        {
+                            "id": 1,
+                            "sitename": "T2_US_UCSD_OASIS",
+                            "device": "oasis",
+                            "insertdate": 1752197919,
+                            "updatedate": 1752231421,
+                            "output": '{"event_data": {"res": {"ansible_facts": {"ansible_net_interfaces": {"6_3_1": {}, "6_3_2": {}, "Pc459": {}, "Pc500": {}, "Pc502": {}, "Pc701": {}}}}}}',
+                        },
+                    ]
+                }
             },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system\n - No switch data available for the specified site.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "no_switch_data": {"detail": "No switch data available for the specified site."},
-                        }
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system\n - No switch data available for the specified site.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "no_switch_data": {"detail": "No switch data available for the specified site."},
                     }
-                },
+                }
             },
         },
         **DEFAULT_RESPONSES,
@@ -617,30 +600,28 @@ async def getswitchdata(
     description=("Returns the most recent active delta information from the database. This includes all parsed information from Submitted deltas and their current state."),
     tags=["Frontend"],
     responses={
-        **{
-            200: {
-                "description": "Returns the most recent active delta information. This includes all parsed information from Submitted deltas and their current state.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "id": 1,
-                            "insertdate": 1752198423,
-                            "updatedate": 1753031057,
-                            "output": {
-                                "singleport": {},
-                                "vsw": {},
-                                "rst": {},
-                                "usedIPs": {"deltas": {}, "system": {}},
-                                "usedVLANs": {"deltas": {}, "system": {}},
-                            },
-                        }
+        200: {
+            "description": "Returns the most recent active delta information. This includes all parsed information from Submitted deltas and their current state.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "id": 1,
+                        "insertdate": 1752198423,
+                        "updatedate": 1753031057,
+                        "output": {
+                            "singleport": {},
+                            "vsw": {},
+                            "rst": {},
+                            "usedIPs": {"deltas": {}, "system": {}},
+                            "usedVLANs": {"deltas": {}, "system": {}},
+                        },
                     }
-                },
+                }
             },
-            404: {
-                "description": "No site configured in the system.",
-                "content": {"application/json": {"example": {"detail": "No site configured in the system."}}},
-            },
+        },
+        404: {
+            "description": "No site configured in the system.",
+            "content": {"application/json": {"example": {"detail": "No site configured in the system."}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -680,15 +661,13 @@ async def getactivedeltas(
     ),
     tags=["Frontend"],
     responses={
-        **{
-            200: {
-                "description": "QoS data successfully returned.",
-                "content": {"application/json": {"TODO": "ADD OUTPUT EXAMPLE HERE"}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.",
-                "content": {"application/json": {"example": {"no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."}}}},
-            },
+        200: {
+            "description": "QoS data successfully returned.",
+            "content": {"application/json": {"TODO": "ADD OUTPUT EXAMPLE HERE"}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.",
+            "content": {"application/json": {"example": {"no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."}}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -730,7 +709,7 @@ async def getqosdata(  # pylint: disable=too-many-locals
         tmpInf = tmpH.get("Summary", {}).get("config", {}).get("qos", {}).get("interfaces", {})
         if not tmpInf:
             continue
-        for _intf, intfDict in tmpInf.items():
+        for intfDict in tmpInf.values():
             maxThrg = tmpH.get("NetInfo", {}).get("interfaces", {}).get(intfDict["master_intf"], {}).get("bwParams", {}).get("maximumCapacity", None)
             if maxThrg:
                 # The Agent sizes L3 classes against the NIC minus host QoS commits; the totals must use the same budget.
@@ -761,24 +740,22 @@ async def getqosdata(  # pylint: disable=too-many-locals
     ),
     tags=["Frontend"],
     responses={
-        **{
-            200: {
-                "description": "Host QoS classes of the host (empty list when none).",
-                "content": {
-                    "application/json": {
-                        "example": [
-                            {
-                                "uri": "urn:ogf:network:example.org:2026:service+hostqos:conn+local+1234:qos+atlas",
-                                "name": "atlas",
-                                "intf": "enp65s0f0np0",
-                                "commit": 32000,
-                                "max": 100000,
-                                "prefixes": ["2001:db8:10:1::/64"],
-                                "state": "activated",
-                            }
-                        ]
-                    }
-                },
+        200: {
+            "description": "Host QoS classes of the host (empty list when none).",
+            "content": {
+                "application/json": {
+                    "example": [
+                        {
+                            "uri": "urn:ogf:network:example.org:2026:service+hostqos:conn+local+1234:qos+atlas",
+                            "name": "atlas",
+                            "intf": "enp65s0f0np0",
+                            "commit": 32000,
+                            "max": 100000,
+                            "prefixes": ["2001:db8:10:1::/64"],
+                            "state": "activated",
+                        }
+                    ]
+                }
             },
         },
         **DEFAULT_RESPONSES,

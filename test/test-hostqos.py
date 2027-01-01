@@ -1,5 +1,4 @@
 # pylint: disable=line-too-long,protected-access,too-many-public-methods,too-many-arguments,too-many-positional-arguments,too-few-public-methods,ungrouped-imports,attribute-defined-outside-init,consider-using-with,too-many-lines
-# ruff: noqa: E402  DATABASE_URL must be set before the SiteRM imports
 """Unit tests for host QoS: models, placement and shares, resolver, delta, REST dispatch, PolicyService parsing and states, ConflictChecker and the model.
 
 Self-contained: in-memory SQLite, fake site state and PolicyService. No SiteFE instance required.
