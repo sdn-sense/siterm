@@ -4,10 +4,10 @@
 import sys
 
 from SiteFE.PolicyService.stateMachine import StateMachine
-from SiteRMLibs.FECalls import getDBConn
-from SiteRMLibs.MainUtilities import getConfig, getLoggingObject, getVal
+from SiteRMLibs.GitConfig import getGitConfig
+from SiteRMLibs.MainUtilities import getDBConn, getLoggingObject, getVal
 
-CONFIG = getConfig()
+CONFIG = getGitConfig()
 LOGGER = getLoggingObject(config=CONFIG, service="Helpers")
 STATEMACHINE = StateMachine(CONFIG)
 

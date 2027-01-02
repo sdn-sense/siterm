@@ -41,7 +41,7 @@ MAX_IP_CANDIDATES = 65536
 CONN = "/connections/0"
 
 
-def _err(status: int, slug: str, title: str, pointer: str, detail: str, extra: dict | None = None) -> IntentError:
+def _err(status: int, slug: str, title: str, pointer: str, detail: str, extra: dict | None = None) -> IntentError:  # pylint: disable=too-many-arguments,too-many-positional-arguments
     """Build an IntentError with one pointer entry."""
     return IntentError(status, slug, title, detail, [{"pointer": pointer, "detail": detail}], extra)
 
@@ -303,7 +303,7 @@ def _freeAddress(pool, taken: set):
     raise _err(409, "pool-exhausted", "Address pool exhausted", f"{CONN}/ip_address_pool", f"No free address left in {pool}")
 
 
-def _assignIps(state: SiteState, conn: dict, terms: list[tuple[str, str]], start: int, end: int) -> tuple[dict[int, str], str | None]:
+def _assignIps(state: SiteState, conn: dict, terms: list[tuple[str, str]], start: int, end: int) -> tuple[dict[int, str], str | None]:  # pylint: disable=too-many-locals
     """Return ({terminal index: 'addr/len'}, pool prefix) for terminals that asked for an address."""
     want = {idx: term["assign_ip"] for idx, term in enumerate(conn["terminals"]) if term.get("assign_ip")}
     if not want:
@@ -445,7 +445,7 @@ def _choose(facts: _Facts, cands: list[dict], conn: dict, charge: int, requested
     return chosen
 
 
-def resolveIntent(state: SiteState, intent: dict) -> dict:
+def resolveIntent(state: SiteState, intent: dict) -> dict:  # pylint: disable=too-many-locals
     """Resolve an intent dict into a dry-run document or raise IntentError."""
     conn = _connection(intent)
     start, end = _schedule(intent, state.now)
@@ -463,7 +463,16 @@ def resolveIntent(state: SiteState, intent: dict) -> dict:
     return _document(state, intent, conn, (start, end), chosen, kept, (vlan, charge, terms, (ips, pool)), facts)
 
 
-def _document(state: SiteState, intent: dict, conn: dict, window: tuple[int, int], chosen: dict, kept: list[dict], picked: tuple, facts: _Facts) -> dict:
+def _document(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
+    state: SiteState,
+    intent: dict,
+    conn: dict,
+    window: tuple[int, int],
+    chosen: dict,
+    kept: list[dict],
+    picked: tuple,
+    facts: _Facts,
+) -> dict:
     """Assemble the dry-run document."""
     start, end = window
     vlan, charge, terms, (ips, pool) = picked

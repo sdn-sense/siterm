@@ -192,8 +192,7 @@ def _driverLines(content):
     if driver:
         ejbName = str(driver.get("driverEjbPath", "")).rsplit("/", 1)[-1]
         lines.append(
-            f"   orchestrator driver {driver.get('id', '')} ({ejbName}): status {driver.get('status')}, health {driver.get('health')}, "
-            f"errors {driver.get('errors')}, locked {driver.get('locked')}"
+            f"   orchestrator driver {driver.get('id', '')} ({ejbName}): status {driver.get('status')}, health {driver.get('health')}, errors {driver.get('errors')}, locked {driver.get('locked')}"
         )
         lines.append(f"   orchestrator model version {driver.get('version') or 'none'}, driver refreshed {driver.get('updateTime') or 'never'}")
     if content.get("modelTime"):

@@ -616,7 +616,7 @@ class Daemon(DBBackend):
         newconf = getGitConfig()
         diff = DeepDiff(self.config.config, newconf.config, ignore_order=True)
         if diff:
-            self.logger.info(f"Configuration change detected: {diff}")
+            self.logger.info("Configuration change detected: %s", diff)
             refresh = True
         try:
             if self.dbI:
@@ -678,18 +678,18 @@ class Daemon(DBBackend):
                 return
             except SystemExit:
                 exc = traceback.format_exc()
-                self.logger.critical(f"SystemExit!!! Error details:  {exc}")
+                self.logger.critical("SystemExit!!! Error details:  %s", exc)
                 raise
             except (NoOptionError, NoSectionError) as ex:
                 exc = traceback.format_exc()
                 code = exceptionCodes([type(ex)])[0]
-                self.logger.critical(f"Exception!!! Error code: {code}. Traceback details: {exc}, Caught Exception: {ex}")
+                self.logger.critical("Exception!!! Error code: %s. Traceback details: %s, Caught Exception: %s", code, exc, ex)
                 time.sleep(self.sleepTimers["failure"])
                 self._refreshConfigAfterFailure()
             except Exception as ex:  # noqa: BLE001
                 exc = traceback.format_exc()
                 code = exceptionCodes([type(ex)])[0]
-                self.logger.critical(f"Exception!!! Error code: {code}. Error details: {ex}. Traceback details: {exc}")
+                self.logger.critical("Exception!!! Error code: %s. Error details: %s. Traceback details: %s", code, ex, exc)
                 time.sleep(self.sleepTimers["failure"])
 
     def __run(self, rthread):
@@ -750,7 +750,7 @@ class Daemon(DBBackend):
                         self.reporter("FAILED", sitename, stwork, str(ex), excType=type(ex))
                         exc = traceback.format_exc()
                         code = exceptionCodes([type(ex)])[0]
-                        self.logger.critical(f"Exception!!! Error code: {code}. Error details:  {ex}. Traceback details: {exc}")
+                        self.logger.critical("Exception!!! Error code: %s. Error details:  %s. Traceback details: %s", code, ex, exc)
                     finally:
                         self.postRunThread(sitename, rthread)
                         self.logger.debug("Finished worker for %s site", sitename)
@@ -761,7 +761,7 @@ class Daemon(DBBackend):
                 self.logger.critical("Received KeyboardInterrupt: %s ", ex)
                 sys.exit(3)
             if hadFailure:
-                self.logger.info(f"Had Runtime Failure. Sleep for {self.sleepTimers['failure']} seconds")
+                self.logger.info("Had Runtime Failure. Sleep for %s seconds", self.sleepTimers["failure"])
                 if self.runLoop():
                     time.sleep(self.sleepTimers["failure"])
                 else:

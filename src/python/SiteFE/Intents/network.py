@@ -26,7 +26,7 @@ PORT_NAME_RE = re.compile(r"[A-Za-z0-9_.+-]+")  # what a model port name may con
 
 
 @dataclass
-class SiteState:
+class SiteState:  # pylint: disable=too-many-instance-attributes
     """Read-only snapshot of one site used by the path builder."""
 
     sitename: str
@@ -622,7 +622,7 @@ def _freeIpCount(pool: str, used: set) -> int:
     return max(total - sum(1 for ip in used if ip in net and first <= int(ip) <= last), 0)
 
 
-def networkExport(state: SiteState) -> dict[str, Any]:
+def networkExport(state: SiteState) -> dict[str, Any]:  # pylint: disable=too-many-locals
     """Return the site as an RFC 8345 / RFC 7951 network document."""
     now = state.now
     allLinks = _allLinks(state)

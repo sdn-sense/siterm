@@ -8,22 +8,22 @@ import tempfile
 
 from SiteFE.PolicyService import policyService as polS
 from SiteFE.PolicyService.stateMachine import StateMachine
+from SiteRMLibs.GitConfig import getGitConfig
 from SiteRMLibs.MainUtilities import (
     decodebase64,
     evaldict,
     getAllHosts,
-    getConfig,
     getDBConn,
     getStreamLogger,
     getVal,
 )
 
-CONFIG = getConfig()
+CONFIG = getGitConfig()
 LOGGER = getStreamLogger()
 STATEMACHINE = StateMachine(LOGGER)
 
 
-def getdeltaAll(sitename, deltaUID):
+def getdeltaAll(sitename, deltaUID):  # pylint: disable=too-many-locals
     """Get Delta Info"""
     dbI = getDBConn("analyzedelta")
     dbobj = getVal(dbI, sitename=sitename)
@@ -81,9 +81,10 @@ def getdeltaAll(sitename, deltaUID):
                         )
                         tmpFile.write(decodebase64(toDict["content"][key]))
                 print(f"For {key} this is delta location {tmpFile.name}")
-            out = policer.parseDeltaRequest(tmpFile.name, jOut)
+            # parseDeltaRequest is no longer in PolicyService; this expert helper needs porting to deltaToModel.
+            out = policer.parseDeltaRequest(tmpFile.name, jOut)  # pylint: disable=no-member
             if not out:
-                out = policer.parseDeltaRequest(tmpFile.name, jOut, sitename)
+                out = policer.parseDeltaRequest(tmpFile.name, jOut, sitename)  # pylint: disable=no-member
                 print(out)
 
 

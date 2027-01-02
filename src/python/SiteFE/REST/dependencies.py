@@ -142,7 +142,7 @@ def loguseraction(request, userinfo):
         "url": str(request.url),
         "userinfo": userinfo,
     }
-    # TODO: DB Write.
+    # TODO: DB Write.  # pylint: disable=fixme
 
 
 async def depAuthenticate(request: Request):

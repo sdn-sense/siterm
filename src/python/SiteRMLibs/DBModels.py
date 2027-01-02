@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# pylint: disable=line-too-long
+# pylint: disable=line-too-long,too-few-public-methods
 """DB Models for SQLAlchemy.
 Title                   : siterm
 Author                  : Justas Balcas

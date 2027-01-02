@@ -40,7 +40,7 @@ from SiteRMLibs.MemDiskStats import MemDiskStats
 COMPONENT = "RecurringAction"
 
 
-class RecurringAction:
+class RecurringAction:  # pylint: disable=too-many-instance-attributes
     """Provisioning service communicates with Local controllers and applies
     network changes.
     """
@@ -165,13 +165,13 @@ class RecurringAction:
                 if postMethod:
                     outputDict, warnings = postMethod(outputDict)
             except PluginFatalException as ex:
-                self.logger.error(f"Plugin {tmpName} raised fatal exception. Will not continue to report back to FE.")
-                self.logger.error(f"Exception details: {ex!s}")
+                self.logger.error("Plugin %s raised fatal exception. Will not continue to report back to FE.", tmpName)
+                self.logger.error("Exception details: %s", ex)
                 excMsg += f" {ex!s}"
                 raiseError = True
             if warnings:
-                self.logger.warning(f"Plugin {tmpName} raised warning. Will continue to report back to FE.")
-                self.logger.warning(f"Exception details: {warnings!s}")
+                self.logger.warning("Plugin %s raised warning. Will continue to report back to FE.", tmpName)
+                self.logger.warning("Exception details: %s", warnings)
                 excMsg += f" {warnings!s}"
                 warnings = ""
         if raiseError:

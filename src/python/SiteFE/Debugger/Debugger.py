@@ -108,7 +108,7 @@ class Debugger(DebugService):
                         workers[service["hostname"]]["allinfo"] = allinfo
                         workers[service["hostname"]]["serviceinfo"] = allinfo.get("serviceinfo", {})
                     else:
-                        self.logger.warning(f"Service info file does not exist: {service}")
+                        self.logger.warning("Service info file does not exist: %s", service)
         self.logger.debug("Loaded workers: %s", workers)
         return workers
 
@@ -128,7 +128,7 @@ class Debugger(DebugService):
                     if key.split("/")[0] not in out[ipoutname][subnet]:
                         out[ipoutname][subnet].append(key.split("/")[0])
         self.siteDB.dumpFileContentAsJson(fpath, out)
-        self.logger.debug(f"Wrote worker ranges to {fpath}")
+        self.logger.debug("Wrote worker ranges to %s", fpath)
 
     def _findRangeOverlap(self, item, workers):
         """Find range overlap for the item."""
@@ -144,7 +144,7 @@ class Debugger(DebugService):
                 continue
             for ipval in workerd["serviceinfo"].get(iptype):
                 if checkoverlap(dynamicfrom, ipval):
-                    self.logger.info(f"Found overlap for {item} with {workername}")
+                    self.logger.info("Found overlap for %s with %s", item, workername)
                     return workername, ipval, ""
         return None, None, f"After all checks, no worker found suitable for {item}"
 
@@ -163,7 +163,7 @@ class Debugger(DebugService):
             try:
                 item = self.getFullData("undefined", item)
             except BadRequestError as ex:
-                self.logger.error(f"Received error during getFullData: {ex!s}")
+                self.logger.error("Received error during getFullData: %s", ex)
                 errmsg = f"Received error during getFullData: {ex!s}"
             # Load request information;
             if not errmsg:
@@ -185,7 +185,7 @@ class Debugger(DebugService):
                     "exitCode": -1,
                 }
                 self.siteDB.dumpFileContentAsJson(item["outputinfo"], retOut)
-                self.logger.error(f"Received an error to identify worker: {errmsg}")
+                self.logger.error("Received an error to identify worker: %s", errmsg)
                 self.updateDebugWorker(id=item["id"], state="failed", hostname=workername if workername else "notfound")
 
     def startwork(self):
@@ -194,11 +194,11 @@ class Debugger(DebugService):
         self.switches = self.switch.getAllSwitches()
         for host in self.switches:
             for wtype in ["new", "active", "cancel"]:
-                self.logger.info(f"Get all {wtype} requests")
+                self.logger.info("Get all %s requests", wtype)
                 data = self.getData(host, wtype)
                 for item in data:
                     if not self.backgroundProcessItemExists(item):
-                        self.logger.info(f"Background process item does not exist. ID: {item['id']}")
+                        self.logger.info("Background process item does not exist. ID: %s", item["id"])
                         item = self.getFullData(host, item)
                     self.checkBackgroundProcess(item)
         # Find out workers for undefined - meaning dynamic

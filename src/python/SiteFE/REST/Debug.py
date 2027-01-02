@@ -56,7 +56,7 @@ def _checkactionrequest(config, action=None):
         )
 
 
-def getDebugEntry(
+def getDebugEntry(  # pylint: disable=too-many-positional-arguments
     deps,
     debugvar=None,
     hostname=None,
@@ -548,7 +548,7 @@ async def getDynamicFromRanges(
         **DEFAULT_RESPONSES,
     },
 )
-async def getDebugActions(
+async def getDebugActions(  # pylint: disable=too-many-positional-arguments
     request: Request,
     sitename: str = Path(
         ...,
@@ -621,7 +621,7 @@ def _getdebuginfo(out):
         },
     },
 )
-async def getDebugInfo(
+async def getDebugInfo(  # pylint: disable=too-many-positional-arguments
     request: Request,
     sitename: str = Path(
         ...,

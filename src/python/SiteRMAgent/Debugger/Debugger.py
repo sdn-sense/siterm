@@ -55,7 +55,7 @@ def getAllIps():
                     ipCidr = f"{ip}/128"
                 else:
                     continue
-                if ipaddress.ip_address(ipCidr.split("/")[0]).is_loopback:
+                if ipaddress.ip_address(ipCidr.split("/", maxsplit=1)[0]).is_loopback:
                     continue
                 result.setdefault(family, {})
                 result[family].setdefault(ipCidr, iface)
@@ -149,7 +149,7 @@ class Debugger(DebugService):
         """Register this service in SiteFE."""
         out = {"hostname": self.hostname, "servicename": COMPONENT}
         out["serviceinfo"] = getAllIps()
-        self.logger.debug(f"Service report: {out}")
+        self.logger.debug("Service report: %s", out)
         self.logger.info("Will try to publish information to SiteFE")
         outVals = self.reqHandler.makeHttpCall("POST", f"/api/{self.sitename}/services", data=out, useragent="Debugger")
         self.logger.info("Update Service result %s", outVals)
@@ -179,17 +179,17 @@ class Debugger(DebugService):
         """Start execution and get new requests from FE"""
         self.resetActiveProcesses()
         for wtype in ["active", "new", "cancel"]:
-            self.logger.info(f"Get all {wtype} requests")
+            self.logger.info("Get all %s requests", wtype)
             data = self.getData(f"/api/{self.sitename}/debug?hostname={self.hostname}&state={wtype}")
             for item in data:
                 if not self.backgroundProcessItemExists(item):
-                    self.logger.info(f"Background process item does not exist. ID: {item['id']}")
+                    self.logger.info("Background process item does not exist. ID: %s", item["id"])
                 try:
                     ditem = self.getData(f"/api/{self.sitename}/debug/{item['id']}?details=True")
                     if ditem:
                         self.checkBackgroundProcess(ditem[0])
                 except FailedGetDataFromFE as ex:
-                    self.logger.error(f"Failed to get data from FE: {ex}")
+                    self.logger.error("Failed to get data from FE: %s", ex)
                     continue
         # Once we are done, we report memory and disk statistics
         self.reportMemDiskStats()

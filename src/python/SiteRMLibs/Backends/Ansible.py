@@ -102,20 +102,20 @@ class Switch:
         """Log Ansible Output"""
         # Log ansible output directory
         if ansOut and hasattr(ansOut, "config") and ansOut.config and hasattr(ansOut.config, "artifact_dir"):
-            self.logger.info(f"Ansible output dir for fruntime: {ansOut.config.artifact_dir}")
+            self.logger.info("Ansible output dir for fruntime: %s", ansOut.config.artifact_dir)
         if ansOut and hasattr(ansOut, "stdout") and ansOut.stdout:
             for line in ansOut.stdout:
-                self.logger.debug(f"[STDOUT] {line}")
+                self.logger.debug("[STDOUT] %s", line)
         else:
             self.logger.debug("No stdout available from ansible_runner.")
         if ansOut and hasattr(ansOut, "stderr") and ansOut.stderr:
             for line in ansOut.stderr:
-                self.logger.debug(f"[STDERR] {line}")
+                self.logger.debug("[STDERR] %s", line)
         else:
             self.logger.debug("No stderr available from ansible_runner.")
         if ansOut and hasattr(ansOut, "stats") and ansOut.stats:
             for key, value in ansOut.stats.items():
-                self.logger.debug(f"[STATS] {key}: {value}")
+                self.logger.debug("[STATS] %s: %s", key, value)
 
     @withTimeout(120)
     def _executeAnsible(self, playbook, hosts=None, subitem=""):
@@ -143,17 +143,20 @@ class Switch:
                 self.__logAnsibleOutput(ansOut)
                 return ansOut
             except FileNotFoundError as ex:
-                self.logger.error(f"Ansible playbook got FileNotFound (usually cleanup. Will retry in 5sec): {ex}")
-                self.logger.debug(f"Exception happened for {playbook} on hosts {hosts} with subitem {subitem}")
+                self.logger.error("Ansible playbook got FileNotFound (usually cleanup. Will retry in 5sec): %s", ex)
+                self.logger.debug("Exception happened for %s on hosts %s with subitem %s", playbook, hosts, subitem)
                 retryCount -= 1
                 time.sleep(self.config.getint("ansible", "ansible_runtime_retry_delay"))
             except Exception as ex:
-                self.logger.error(f"Ansible playbook got unexpected Exception: {ex}")
+                self.logger.error("Ansible playbook got unexpected Exception: %s", ex)
                 self.logger.debug(
-                    f"Exception happened for {playbook} on hosts {hosts} with subitem {subitem}",
+                    "Exception happened for %s on hosts %s with subitem %s",
+                    playbook,
+                    hosts,
+                    subitem,
                     exc_info=True,
                 )
-                self.logger.debug(f"Full traceback: {traceback.format_exc()}")
+                self.logger.debug("Full traceback: %s", traceback.format_exc())
                 retryCount -= 1
                 time.sleep(self.config.getint("ansible", "ansible_runtime_retry_delay"))
         raise PluginException("Ansible playbook execution failed after 3 retries. Check logs for more details.")
@@ -191,7 +194,7 @@ class Switch:
                 raise ConfigException(f"Got Value Error. Ansible configuration exception {ex}") from ex
             failures = self.getAnsErrors(ansOut)
             if failures:
-                self.logger.error(f"Ansible applyconfig failed. Retrying (out of {retries}) after 5sec sleep")
+                self.logger.error("Ansible applyconfig failed. Retrying (out of %s) after 5sec sleep", retries)
                 retries -= 1
                 time.sleep(5)
                 self.verbosity = 7
@@ -215,17 +218,17 @@ class Switch:
         """Load an ``ansible_facts_file`` temp file and delete it afterwards."""
         facts = {}
         if not os.path.isfile(fname):
-            self.logger.error(f"Ansible facts file {fname} not available. There might be issues.")
+            self.logger.error("Ansible facts file %s not available. There might be issues.", fname)
             return facts
         try:
             with open(fname, "r", encoding="utf-8") as fd:
                 facts = json.load(fd)
         except (OSError, ValueError) as ex:
-            self.logger.error(f"Could not parse JSON from {fname}: {ex}")
+            self.logger.error("Could not parse JSON from %s: %s", fname, ex)
         try:
             os.unlink(fname)
         except OSError as ex:
-            self.logger.warning(f"Could not remove ansible facts file {fname}: {ex}")
+            self.logger.warning("Could not remove ansible facts file %s: %s", fname, ex)
         return facts
 
     def getFacts(self, hosts=None, subitem=""):
@@ -264,7 +267,7 @@ class Switch:
                 # If it still remains empty, we report error
                 if not host_events["event_data"]["res"]["ansible_facts"]:
                     msg = f"No facts available for {host}. There might be issues."
-                    self.logger.error(f"{msg}. Run ansible-runner manually and inform dev team.")
+                    self.logger.error("%s. Run ansible-runner manually and inform dev team.", msg)
                     self.ansibleErrs.setdefault(host, {}).setdefault("failures", [])
                     self.ansibleErrs[host]["failures"].append({"msg": msg})
         self.getAnsErrors(ansOut)
@@ -282,7 +285,7 @@ class Switch:
             if portname.lower().startswith("vlan"):
                 vlanports.append(portname)
             elif portdata.get("tagged"):
-                self.logger.debug(f"[NewFeature] Port {portname} is tagged, adding to vlanports")
+                self.logger.debug("[NewFeature] Port %s is tagged, adding to vlanports", portname)
                 vlanports.append(portname)
         return vlanports
 
@@ -311,7 +314,7 @@ class Switch:
                     if vlanid in self.config.get(swname, "all_vlan_range_list"):
                         out.append(item)
                 else:
-                    self.logger.warning(f"Issue with vlan name {item}. Not able to make integer")
+                    self.logger.warning("Issue with vlan name %s. Not able to make integer", item)
                     out.append(item)
         else:
             # This point to an issue in SiteRM configuration. In this case we return all vlans
@@ -320,7 +323,7 @@ class Switch:
         return out
 
     @staticmethod
-    def getVlanKey(port):
+    def getVlanKey(port):  # pylint: disable=too-many-return-statements
         """Normalize Vlan Key between diff switches"""
         if port.startswith("Vlan_"):
             return int(port[5:])
@@ -355,5 +358,5 @@ class Switch:
             return [macs]
         if macs and isinstance(macs, list):
             return macs
-        self.logger.debug(f"Warning. Mac info not available for switch {key}. Path links might be broken.")
+        self.logger.debug("Warning. Mac info not available for switch %s. Path links might be broken.", key)
         return []

@@ -84,7 +84,7 @@ CLASSID = re.compile(r"[0-9a-f]{1,4}:[0-9a-f]{1,4}")
 STAT_KEYS = ("bytes", "packets", "drops", "overlimits", "requeues")
 
 
-class QOS:  # pylint: disable=too-many-public-methods
+class QOS:  # pylint: disable=too-many-public-methods,too-many-instance-attributes
     """QOS class to install new limit rules."""
 
     # pylint: disable=E1101

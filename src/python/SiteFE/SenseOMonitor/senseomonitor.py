@@ -327,7 +327,7 @@ def classifyAliases(rows, prefix):
     return warnings, pairs
 
 
-def evaluate(rows, orchs, uuids):
+def evaluate(rows, orchs, uuids):  # pylint: disable=too-many-branches
     """Return the (message, code) findings of the stored results for the active instances."""
     findings, statuses, drivers = [], {}, {}
     for row in rows:

@@ -67,7 +67,7 @@ class Switch:
         return {}, {}
 
     @staticmethod
-    def _executeAnsible(playbook, hosts=None, subitem=""):
+    def _executeAnsible(playbook, hosts=None, subitem=""):  # skipcq: PTC-W0049
         """Execute Ansible playbook. RAW Does nothing"""
         return
 

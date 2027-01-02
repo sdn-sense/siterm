@@ -40,7 +40,7 @@ from SiteRMLibs.MainUtilities import (
 )
 
 
-class Switch(Node):
+class Switch(Node):  # pylint: disable=too-many-instance-attributes
     """Main Switch Class. It will load module based on config"""
 
     def __init__(self, config, site):
@@ -78,7 +78,7 @@ class Switch(Node):
     def mainCall(self, stateCall, inputDict, actionState):
         """Main caller function which calls specific state."""
         if stateCall == "activate":
-            out = self.activate(inputDict, actionState)
+            out = self.activate(inputDict, actionState)  # pylint: disable=no-member
         else:
             raise NotSupportedArgument(f"Unknown State {stateCall}")
         return out
@@ -113,7 +113,7 @@ class Switch(Node):
             if device and dev != device:
                 continue
             fname = f"{self.config.get(sitename, 'privatedir')}/SwitchWorker/{dev}.update"
-            self.logger.info(f"Set Update flag for device {dev} {sitename}, {fname}")
+            self.logger.info("Set Update flag for device %s %s, %s", dev, sitename, fname)
             success = False
             while not success:
                 try:
@@ -121,7 +121,7 @@ class Switch(Node):
                         fd.write(str(getUTCnow()))
                         success = True
                 except OSError as ex:
-                    self.logger.error(f"Got OS Error writing {fname}. {ex}")
+                    self.logger.error("Got OS Error writing %s. %s", fname, ex)
                     time.sleep(1)
 
     def _delPortFromOut(self, switch, portname):
@@ -225,7 +225,7 @@ class Switch(Node):
             if isinstance(hostans, dict):
                 params.update(hostans)
         except Exception as ex:  # noqa: BLE001
-            self.logger.debug(f"Could not read host_vars ansparams for {switchName}: {ex}")
+            self.logger.debug("Could not read host_vars ansparams for %s: %s", switchName, ex)
         self._ansparamscache[switchName] = params
         return params
 
@@ -259,12 +259,12 @@ class Switch(Node):
             }
             if switch not in self.switches["output"]:
                 out["insertdate"] = getUTCnow()
-                self.logger.debug(f"No switches {switch} in database. Calling add")
+                self.logger.debug("No switches %s in database. Calling add", switch)
                 self.dbI.insert("switch", [out])
             else:
                 # Get ID from DB and update
                 out["id"] = self.switches["output"][switch]["dbinfo"]["id"]
-                self.logger.debug(f"Update switch {switch} in database.")
+                self.logger.debug("Update switch %s in database.", switch)
                 self.dbI.update("switch", [out])
         self._getDBOut()
 
@@ -281,8 +281,8 @@ class Switch(Node):
             if switch not in self.switches["output"]:
                 out["insertdate"] = getUTCnow()
                 out["output"] = "{}"
-                self.logger.debug(f"No switches {switch} in database. Calling to add error.")
-                self.logger.debug(f"Error: {errmsg}")
+                self.logger.debug("No switches %s in database. Calling to add error.", switch)
+                self.logger.debug("Error: %s", errmsg)
                 self.dbI.insert("switch", [out])
             else:
                 # Get ID from DB and update
@@ -290,8 +290,8 @@ class Switch(Node):
                 data = dict(self.switches["output"][switch])
                 data.pop("dbinfo", None)
                 out["output"] = jsondumps(data)
-                self.logger.debug(f"Update switch {switch} in database with error.")
-                self.logger.debug(f"Error: {errmsg}")
+                self.logger.debug("Update switch %s in database with error.", switch)
+                self.logger.debug("Error: %s", errmsg)
                 self.dbI.update("switch", [out])
         # Once updated, inserted. Update var from db
         self._getDBOut()
@@ -324,13 +324,13 @@ class Switch(Node):
         if not portData:
             return
         if portData.get("channel-member", ""):
-            self.logger.debug(f"Port {switch}{port} have channel members: {portData['channel-member']}")
+            self.logger.debug("Port %s%s have channel members: %s", switch, port, portData["channel-member"])
             for member in portData["channel-member"]:
-                self.logger.debug(f"Port {switch}{port} channel member: {member}")
+                self.logger.debug("Port %s%s channel member: %s", switch, port, member)
                 # Get port data for the channel member
                 memberData = self.plugin.getportdata(self.switches["output"][switch], member)
                 if not memberData:
-                    self.logger.debug(f"Channel member {member} data not found for port {switch}{port}")
+                    self.logger.debug("Channel member %s data not found for port %s%s", member, switch, port)
                     continue
                 if memberData.get("lineprotocol", "") != "up" or memberData.get("operstatus", "") not in ["up", "connected"]:
                     msg = f"Channel member {member} of port {switch}{port} is not up. Line protocol: {memberData.get('lineprotocol', '')}, Oper status: {memberData.get('operstatus', '')}"
@@ -360,7 +360,7 @@ class Switch(Node):
         vlans = self.plugin.getvlans(self.switches["output"][switch])
         for port in list(list(ports) + list(vlans)):
             if port in portsIgn:
-                self.logger.debug(f"Port {switch}{port} ignored. It is under site configuration to ignore this port")
+                self.logger.debug("Port %s%s ignored. It is under site configuration to ignore this port", switch, port)
                 self._delPortFromOut(switch, port)
                 continue
             tmpData = self.plugin.getportdata(self.switches["output"][switch], port)

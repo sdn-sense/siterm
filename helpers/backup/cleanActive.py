@@ -4,8 +4,7 @@
 import pprint
 import sys
 
-from SiteRMLibs.FECalls import getDBConn
-from SiteRMLibs.MainUtilities import evaldict, getUTCnow, getVal
+from SiteRMLibs.MainUtilities import evaldict, getDBConn, getUTCnow, getVal
 
 
 def cleanup(sitename):

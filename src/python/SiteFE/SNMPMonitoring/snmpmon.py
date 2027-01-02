@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# pylint: disable=E1101
+# pylint: disable=E1101,too-many-lines
 """
     SNMPMonitoring gets all information from switches using SNMP and writes to DB.
 
@@ -164,7 +164,7 @@ class Topology:
         return wan_links
 
     @staticmethod
-    def _usedPorts(out, workdata, aliasPorts):
+    def _usedPorts(out, workdata, aliasPorts):  # pylint: disable=too-many-locals
         """Return {switch: {portKey}} of switch ports already linked to a switch, host or isAlias peer, with their port-channels and members."""
         used = {}
         for name, entry in out.items():
@@ -202,7 +202,7 @@ class Topology:
             lan_links[name]["topo"][portname] = self._portLink(workdata, sw, portname, val)
         return lan_links
 
-    def gettopology(self):
+    def gettopology(self):  # pylint: disable=too-many-locals,too-many-branches,too-many-statements
         """Return all Switches information"""
 
         def getHostPortSpeed(netinfo, port):
@@ -382,7 +382,7 @@ class ActiveWrapper:
         return result
 
 
-class PromOut:
+class PromOut:  # pylint: disable=too-many-instance-attributes
     """Prometheus Output Class"""
 
     def __init__(self, config, sitename):
@@ -577,7 +577,7 @@ class PromOut:
                 if peer.get("uptime_seconds") is not None:
                     bgpUptime.labels(**labels).set(peer["uptime_seconds"])
 
-    def __getSNMPData(self, registry):
+    def __getSNMPData(self, registry):  # pylint: disable=too-many-locals,too-many-branches
         """Add SNMP Data to prometheus output"""
         # Here get info from DB for switch snmp details
         snmpData = self.dbI.get("snmpmon")
@@ -601,7 +601,7 @@ class PromOut:
             ["hostname"],
             registry=registry,
         )
-        for item in snmpData:
+        for item in snmpData:  # pylint: disable=too-many-nested-blocks
             isPseudoHost = item["hostname"].startswith("hostnamemem-") or item["hostname"].startswith("hostnamedisk-")
             if not isPseudoHost:
                 snmpLastScan.labels(hostname=item["hostname"]).set(item["updatedate"])
@@ -777,7 +777,7 @@ class PromOut:
         self.diragent.dumpFileContent(fname, data)
 
 
-class SNMPMonitoring(Warnings):
+class SNMPMonitoring(Warnings):  # pylint: disable=too-many-instance-attributes
     """SNMP Monitoring Class"""
 
     def __init__(self, config, sitename):

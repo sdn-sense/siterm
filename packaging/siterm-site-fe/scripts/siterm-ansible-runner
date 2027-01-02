@@ -2,6 +2,7 @@
 """
 SENSE Ansible test runner
 """
+
 import argparse
 import os
 import pprint
@@ -17,41 +18,39 @@ from yaml import safe_dump as ydump
 
 def getParser(description):
     """Returns the argparse parser."""
-    oparser = argparse.ArgumentParser(description=description,
-                                      prog=os.path.basename(sys.argv[0]), add_help=True)
-    oparser.add_argument('--printports', action='store_true',
-                         help="Run ansible and print ports for rm-configs.")
+    oparser = argparse.ArgumentParser(description=description, prog=os.path.basename(sys.argv[0]), add_help=True)
+    oparser.add_argument("--printports", action="store_true", help="Run ansible and print ports for rm-configs.")
     oparser.set_defaults(printports=False)
-    oparser.add_argument('--dumpconfig', action='store_true',
-                         help="Run ansible and dump configuration received from ansible.")
+    oparser.add_argument("--dumpconfig", action="store_true", help="Run ansible and dump configuration received from ansible.")
     oparser.set_defaults(dumpconfig=False)
-    oparser.add_argument('--cleanswitch', choices=['exceptactive', 'onlyactive', 'all'],
-                         help="Run ansible to clean switch with specified option: "
-                              "'exceptactive', 'onlyactive', or 'all'."
-                              "It will not execute on the device, just print the commands. Default is None."
-                              "IMPORTANT:While exceptactive is safe to run,"
-                              "          onlyactive and all are dangerous and execute only if you know what you are doing."
-                              "exceptactive - clean all vlans except active ones/provisioned by SENSE."
-                              "onlyactive - clean all vlans provisioned by SENSE."
-                              "all - clean all vlans.")
+    oparser.add_argument(
+        "--cleanswitch",
+        choices=["exceptactive", "onlyactive", "all"],
+        help="Run ansible to clean switch with specified option: "
+        "'exceptactive', 'onlyactive', or 'all'."
+        "It will not execute on the device, just print the commands. Default is None."
+        "IMPORTANT:While exceptactive is safe to run,"
+        "          onlyactive and all are dangerous and execute only if you know what you are doing."
+        "exceptactive - clean all vlans except active ones/provisioned by SENSE."
+        "onlyactive - clean all vlans provisioned by SENSE."
+        "all - clean all vlans.",
+    )
     oparser.set_defaults(cleanswitch=None)
-    oparser.add_argument('--autoapply', action='store_true',
-                         help="auto apply the configuration to the switch. Only for 'cleanswitch' option.")
+    oparser.add_argument("--autoapply", action="store_true", help="auto apply the configuration to the switch. Only for 'cleanswitch' option.")
     oparser.set_defaults(autoapply=False)
-    oparser.add_argument('--fulldebug', action='store_true',
-                         help="Run ansible with full debug output.")
+    oparser.add_argument("--fulldebug", action="store_true", help="Run ansible with full debug output.")
     return oparser
 
 
 class SwitchCleaner:
     """Class to clean switch data of sense vlans"""
+
     def __init__(self, args):
         self.config = getGitConfig()
         self.logger = getLoggingObject(logType="StreamLogger", service="AnsibleCleaner")
         self.switch = Switch(self.config, self.config.config["SITENAME"])
-        self.dbI = getVal(getDBConn('List', self), sitename=self.config.config["SITENAME"])
+        self.dbI = getVal(getDBConn("List", self), sitename=self.config.config["SITENAME"])
         self.args = args
-
 
     def _getAnsibleCleanCommands(self, swname, inputInterface):
         """Run ansible cleancmd template to get clean commands"""
@@ -72,17 +71,17 @@ class SwitchCleaner:
         fname = f"/var/tmp/debug-{swname}.conf"
         if not os.path.isfile(fname):
             self.logger.info(f"There is no clean commands file for {swname}.")
-            self.logger.info("-"*100)
+            self.logger.info("-" * 100)
             return
         self.logger.info(f"CLEAN COMMANDS FOR {swname}")
-        self.logger.info("-"*100)
-        with open(fname, 'r', encoding='utf-8') as fd:
+        self.logger.info("-" * 100)
+        with open(fname, "r", encoding="utf-8") as fd:
             print(fd.read())
-        self.logger.info("-"*100)
+        self.logger.info("-" * 100)
         os.remove(fname)
         # If autoapply is set, apply the clean commands
         if self.args.autoapply:
-            self.logger.info("-"*100)
+            self.logger.info("-" * 100)
             self.logger.info(f"Apply clean commands for {swname}")
             # Loop via each interface and apply it
             for intf, intfdict in inputInterface.items():
@@ -100,38 +99,39 @@ class SwitchCleaner:
 
     def _addVlan(self, hostclean, intf, vlanid, intfdict):
         """Add vlan to hostclean"""
-        tmpEntry = {'description': intfdict.get('description', ''),
-                                    'mtu': int(intfdict.get('mtu', 1500)),
-                                    'name': intf,
-                                    'state': 'absent',
-                                    'vlanid': vlanid,
-                                    'tagged_members': {k: 'absent' for k in intfdict.get('tagged', []) if k}}
+        tmpEntry = {
+            "description": intfdict.get("description", ""),
+            "mtu": int(intfdict.get("mtu", 1500)),
+            "name": intf,
+            "state": "absent",
+            "vlanid": vlanid,
+            "tagged_members": {k: "absent" for k in intfdict.get("tagged", []) if k},
+        }
         ipsadded = []
-        for key in ['ipv4', 'ipv6']:
+        for key in ["ipv4", "ipv6"]:
             for ipdict in intfdict.get(key, []):
                 fullIP = f"{ipdict['address']}/{ipdict['masklen']}"
                 if fullIP not in ipsadded:
-                    tmpEntry.setdefault(f'{key}_address', {})[fullIP] = 'absent'
+                    tmpEntry.setdefault(f"{key}_address", {})[fullIP] = "absent"
                     ipsadded.append(fullIP)
         hostclean.setdefault(intf, tmpEntry)
 
-
     def clean(self, host, dataIn):
         """Clean switch data of sense vlans. It will not execute on the device, just print the commands"""
-        allvlans = self.config.config.get('MAIN', {}).get(host, {}).get('all_vlan_range_list', [])
+        allvlans = self.config.config.get("MAIN", {}).get(host, {}).get("all_vlan_range_list", [])
         activeDeltas = getActiveDeltas(self)
         if not allvlans:
             self.logger.error(f"NO VLANs configured found for {host}. Ignore host")
             return
         hostclean = {}
-        usedvlansbydeltas = activeDeltas.get('usedVLANs', {}).get('deltas', {}).get(host, [])
-        for intf, intfdict in dataIn.get('ansible_net_interfaces', {}).items():
-            if intf.startswith('Vlan'):
-                vlanid = int(intf.replace('Vlan', '').strip())
+        usedvlansbydeltas = activeDeltas.get("usedVLANs", {}).get("deltas", {}).get(host, [])
+        for intf, intfdict in dataIn.get("ansible_net_interfaces", {}).items():
+            if intf.startswith("Vlan"):
+                vlanid = int(intf.replace("Vlan", "").strip())
                 if vlanid in allvlans and (
-                    (vlanid in usedvlansbydeltas and self.args.cleanswitch == 'onlyactive')
-                    or (vlanid not in usedvlansbydeltas and self.args.cleanswitch == 'exceptactive')
-                    or self.args.cleanswitch == 'all'
+                    (vlanid in usedvlansbydeltas and self.args.cleanswitch == "onlyactive")
+                    or (vlanid not in usedvlansbydeltas and self.args.cleanswitch == "exceptactive")
+                    or self.args.cleanswitch == "all"
                 ):
                     print(f"CLEANING VLAN: {host} - {vlanid}")
                     self._addVlan(hostclean, intf, vlanid, intfdict)
@@ -142,42 +142,45 @@ class SwitchCleaner:
 
 def getInventory(inventoryFile):
     """Read inventory file"""
-    with open(inventoryFile, 'r', encoding='utf-8') as fd:
+    with open(inventoryFile, "r", encoding="utf-8") as fd:
         out = yaml.safe_load(fd.read())
     return out
+
 
 def runAnsible(playbookFile, fulldebug=False):
     """Run Ansible Playbook"""
     verbosity = 0
     if fulldebug:
         verbosity = 1000
-    ansRunner = ansible_runner.run(private_data_dir='/opt/siterm/config/ansible/sense',
-                                   inventory=getInventory('/opt/siterm/config/ansible/sense/inventory/inventory.yaml'),
-                                   playbook=playbookFile, verbosity=verbosity)
+    ansRunner = ansible_runner.run(
+        private_data_dir="/opt/siterm/config/ansible/sense", inventory=getInventory("/opt/siterm/config/ansible/sense/inventory/inventory.yaml"), playbook=playbookFile, verbosity=verbosity
+    )
     return ansRunner
+
 
 def printports(host, dataIn, _args):
     """Print port data as an example config for rm-configs"""
-    out = {host: {'vsw': host, 'allPorts': False, 'allVlans': False, 'ports': {}}}
-    for port, portData in dataIn.get('ansible_net_interfaces', {}).items():
-        if 'switchport' in portData and portData['switchport'] in ["yes", True, "true"]:
-            out[host]['ports'][port] = {}
-            if portData.get('bandwidth'):
-                out[host]['ports'][port]['capacity'] = int(portData['bandwidth'])
-    print('='*100)
-    print('This is only a simple example output of interface names.')
-    print('Please remove not needed ports and leave only those to be exposed in the model')
-    print('IMPORTANT: This still require additional parameters, like:')
-    print('     isAlias - to point to remote endpoint (if lldp is not enaibled)')
-    print('     wanlink - True/False which points that port connects to WAN')
-    print('     vlan_range - to list vlan range allowed for control - either at switch level, or port level')
-    print('     vlan_mtu - predefined what MTU to use on configured new vlan interfaces (at switch level)')
-    print('     rst/rsts_enabled - rst - same as switch name; rsts_enabled - ipv4,ipv6 - if Routing service is enabled')
-    print('     vrf - vrf name if needed to put vlans under VRF (optional)')
-    print('For more details about config parameters, see here: https://sdn-sense.dev/customization/configuration-layout/')
-    print('-'*100)
+    out = {host: {"vsw": host, "allPorts": False, "allVlans": False, "ports": {}}}
+    for port, portData in dataIn.get("ansible_net_interfaces", {}).items():
+        if "switchport" in portData and portData["switchport"] in ["yes", True, "true"]:
+            out[host]["ports"][port] = {}
+            if portData.get("bandwidth"):
+                out[host]["ports"][port]["capacity"] = int(portData["bandwidth"])
+    print("=" * 100)
+    print("This is only a simple example output of interface names.")
+    print("Please remove not needed ports and leave only those to be exposed in the model")
+    print("IMPORTANT: This still require additional parameters, like:")
+    print("     isAlias - to point to remote endpoint (if lldp is not enaibled)")
+    print("     wanlink - True/False which points that port connects to WAN")
+    print("     vlan_range - to list vlan range allowed for control - either at switch level, or port level")
+    print("     vlan_mtu - predefined what MTU to use on configured new vlan interfaces (at switch level)")
+    print("     rst/rsts_enabled - rst - same as switch name; rsts_enabled - ipv4,ipv6 - if Routing service is enabled")
+    print("     vrf - vrf name if needed to put vlans under VRF (optional)")
+    print("For more details about config parameters, see here: https://sdn-sense.dev/customization/configuration-layout/")
+    print("-" * 100)
     print(ydump(out))
-    print('-'*100)
+    print("-" * 100)
+
 
 def cleanswitch(host, dataIn, args):
     """Clean switch data of sense vlans. It will not execute on the device, just print the commands"""
@@ -187,38 +190,38 @@ def cleanswitch(host, dataIn, args):
 
 def run(args):
     """Run the playbook to get facts"""
-    playbooks = ['getfacts.yaml']
+    playbooks = ["getfacts.yaml"]
     for playbook in playbooks:
         print(f"RUNNING PLAYBOOK: {playbook}")
         r = runAnsible(playbook, args.fulldebug)
-        for host in r.stats['failures']:
+        for host in r.stats["failures"]:
             for host_events in r.host_events(host):
-                if host_events['event'] != 'runner_on_failed':
+                if host_events["event"] != "runner_on_failed":
                     continue
                 pprint.pprint(host_events)
-        for host in r.stats['ok']:
+        for host in r.stats["ok"]:
             print(f"HOSTNAME: {host}")
-            print('='*100)
+            print("=" * 100)
             for host_events in r.host_events(host):
-                if host_events['event'] != 'runner_on_ok':
+                if host_events["event"] != "runner_on_ok":
                     continue
-                if 'ansible_facts' in host_events['event_data']['res'] and  \
-                     'ansible_net_interfaces' in host_events['event_data']['res']['ansible_facts']:
+                if "ansible_facts" in host_events["event_data"]["res"] and "ansible_net_interfaces" in host_events["event_data"]["res"]["ansible_facts"]:
                     if args.dumpconfig:
-                        print('-'*100)
-                        print(ydump(host_events['event_data']['res']['ansible_facts']))
-                        print('-'*100)
+                        print("-" * 100)
+                        print(ydump(host_events["event_data"]["res"]["ansible_facts"]))
+                        print("-" * 100)
                     if args.printports:
-                        print('-'*100)
-                        printports(host, host_events['event_data']['res']['ansible_facts'], args)
-                        print('-'*100)
+                        print("-" * 100)
+                        printports(host, host_events["event_data"]["res"]["ansible_facts"], args)
+                        print("-" * 100)
                     if args.cleanswitch:
-                        print('-'*100)
-                        cleanswitch(host, host_events['event_data']['res']['ansible_facts'], args)
-                        print('-'*100)
-            print('='*100)
+                        print("-" * 100)
+                        cleanswitch(host, host_events["event_data"]["res"]["ansible_facts"], args)
+                        print("-" * 100)
+            print("=" * 100)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     parser = getParser("SENSE Ansible test runner")
     arguments = parser.parse_args()
     if arguments.printports or arguments.dumpconfig or arguments.cleanswitch:

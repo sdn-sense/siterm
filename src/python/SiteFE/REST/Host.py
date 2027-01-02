@@ -142,7 +142,7 @@ class HostItem(BaseModel):
         **DEFAULT_RESPONSES,
     },
 )
-async def gethosts(
+async def gethosts(  # pylint: disable=too-many-arguments,too-many-positional-arguments
     request: Request,
     sitename: str = Path(
         ...,

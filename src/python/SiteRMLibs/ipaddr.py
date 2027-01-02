@@ -48,7 +48,7 @@ def getMasterSlaveInterfaces():
 
 def getInterfaces():
     """Get all interface names"""
-    return netifaces.interfaces()
+    return netifaces.interfaces()  # pylint: disable=c-extension-no-member
 
 
 def getInterfaceTxQueueLen(interface):
@@ -110,7 +110,7 @@ def getInterfaceIP(interface):
     """Get Interface IP"""
     out = {}
     try:
-        out = netifaces.ifaddresses(interface)
+        out = netifaces.ifaddresses(interface)  # pylint: disable=c-extension-no-member
     except ValueError:
         pass
     return out
