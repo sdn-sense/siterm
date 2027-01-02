@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Path builder request models, RFC 9457 problem helper and JSON schema."""
 
 import ipaddress
@@ -13,6 +12,7 @@ NAME_RE = r"^[A-Za-z0-9_.:/-]{1,128}$"
 PORT_RE = r"^[A-Za-z0-9_.:/-]+( [A-Za-z0-9_.:/-]+)*$"
 PROBLEM_BASE = "https://sdn-sense.github.io/errors/"
 _UNION_TAGS = {"int", "str", "bool", "float", "list", "dict", "none"}
+MAX_CLASS_MBPS = 10000000
 
 
 class IntentError(Exception):
@@ -235,6 +235,7 @@ class Intent(BaseModel):
     """Path builder request."""
 
     model_config = ConfigDict(extra="forbid")
+    kind: Literal["path"] = "path"
     alias: str | None = Field(default=None, pattern=NAME_RE, max_length=64)
     connections: list[Connection] = Field(min_length=1, max_length=16)
     schedule: Schedule | None = None
@@ -261,8 +262,92 @@ class Intent(BaseModel):
         }
 
 
+def _toMbps(value: int, unit: str) -> int:
+    """Return value in Mbit/s."""
+    return value * 1000 if unit == "gbps" else value
+
+
+class HostQoSClass(BaseModel):
+    """One bandwidth class for a set of IP prefixes."""
+
+    model_config = ConfigDict(extra="forbid")
+    # Ends up in a model URI (<service>:conn+<tag>:qos+<name>), so no ':' or '/'.
+    name: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,32}$")
+    prefixes: list[str] = Field(min_length=1, max_length=16)
+    commit: int = Field(gt=0)
+    max: int | None = Field(default=None, gt=0)
+    unit: Literal["mbps", "gbps"] = "mbps"
+
+    @field_validator("prefixes")
+    @classmethod
+    def _checkPrefixes(cls, value):
+        """Each prefix must be a strict CIDR network; any length up to /128 is allowed."""
+        out = []
+        for item in value:
+            try:
+                out.append(str(ipaddress.ip_network(item, strict=True)))
+            except ValueError as ex:
+                raise ValueError(f"invalid prefix {item}: {ex}") from ex
+        return out
+
+    @model_validator(mode="after")
+    def _checkMax(self):
+        """Max must not be below commit; both are capped at 10 Tbit/s so no rate lands in the model out of range."""
+        if self.max is not None and self.max < self.commit:
+            raise ValueError("max must be >= commit")
+        for key in ("commit", "max"):
+            value = getattr(self, key)
+            if value is not None and _toMbps(value, self.unit) > MAX_CLASS_MBPS:
+                raise ValueError(f"{key} must be at most {MAX_CLASS_MBPS} mbps ({MAX_CLASS_MBPS // 1000} gbps)")
+        return self
+
+
+class HostQoSIntent(BaseModel):
+    """Host QoS request: bandwidth classes for IP ranges on every host that carries them, or on one host."""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["hostqos"]
+    alias: str | None = Field(default=None, pattern=NAME_RE, max_length=64)
+    host: str | None = Field(default=None, pattern=NAME_RE, max_length=128)
+    classes: list[HostQoSClass] = Field(min_length=1, max_length=16)
+    schedule: Schedule | None = None
+
+    @model_validator(mode="after")
+    def _checkClasses(self):
+        """Class names are unique and no two prefixes of the intent overlap."""
+        names = [cls.name for cls in self.classes]
+        if len(set(names)) != len(names):
+            raise ValueError("class names must be unique")
+        nets = [ipaddress.ip_network(prefix) for cls in self.classes for prefix in cls.prefixes]
+        for idx, net in enumerate(nets):
+            for other in nets[idx + 1 :]:
+                if net.version == other.version and net.overlaps(other):
+                    raise ValueError(f"prefixes {net} and {other} overlap")
+        return self
+
+    def toResolverDict(self, now: int) -> dict[str, Any]:
+        """Return the plain dict the host QoS resolver consumes."""
+        sched = self.schedule or Schedule()
+        return {
+            "kind": "hostqos",
+            "alias": self.alias,
+            "host": self.host,
+            "schedule": {"start": int(sched.start.timestamp()) if sched.start else now, "end": int(sched.end.timestamp()) if sched.end else NO_END},
+            "classes": [{"name": cls.name, "prefixes": cls.prefixes, "commit_mbps": _toMbps(cls.commit, cls.unit), "max_mbps": _toMbps(cls.max or cls.commit, cls.unit)} for cls in self.classes],
+        }
+
+
+def parseIntent(obj: Any) -> Intent | HostQoSIntent:
+    """Validate a request body as a path or host QoS intent, chosen by its kind (default path)."""
+    model = HostQoSIntent if isinstance(obj, dict) and obj.get("kind") == "hostqos" else Intent
+    return model.model_validate(obj)
+
+
 def intentSchema() -> dict[str, Any]:
-    """Return the Intent JSON schema (draft 2020-12)."""
-    schema = Intent.model_json_schema()
+    """Return the Intent JSON schema (draft 2020-12); the host QoS request is in $defs.HostQoSIntent."""
+    schema = Intent.model_json_schema(ref_template="#/$defs/{model}")
+    hostqos = HostQoSIntent.model_json_schema(ref_template="#/$defs/{model}")
+    schema.setdefault("$defs", {}).update(hostqos.pop("$defs", {}))
+    schema["$defs"]["HostQoSIntent"] = hostqos
     schema["$schema"] = "https://json-schema.org/draft/2020-12/schema"
     return schema

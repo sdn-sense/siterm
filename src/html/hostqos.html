@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link href="assets/css/bootstrap.css" rel="stylesheet" />
+    <link href="assets/css/custom.css" rel="stylesheet" />
+    <link href="assets/css/pathbuilder.css" rel="stylesheet" />
+    <meta
+      name="description"
+      content="Book guaranteed and capped bandwidth for IP ranges on the site's hosts."
+    />
+    <title>Site-RM: Host QoS</title>
+  </head>
+
+  <body>
+    <div id="header-slot"></div>
+    <div class="container-fluid">
+      <div class="row">
+        <nav
+          id="sidebar-menu"
+          class="col-md-3 col-lg-2 d-md-block bg-light sidebar collapse"
+        >
+          <div class="position-sticky pt-3">
+            <div id="sidebar-slot"></div>
+          </div>
+        </nav>
+        <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4">
+          <div
+            class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom"
+          >
+            <h1 class="h2">Host QoS</h1>
+            <a href="/pathbuilder.html">Path builder</a>
+          </div>
+          <div class="row" id="maindiv"></div>
+          <div class="pb-page" id="hq-page">
+            <p class="pb-muted" id="hq-load-status" role="status">
+              Loading hosts...
+            </p>
+            <div class="pb-error" id="hq-perm" role="alert"></div>
+
+            <p class="pb-muted" id="hq-edit-status" role="status"></p>
+            <fieldset class="pb-step">
+              <legend>1. Scope</legend>
+              <div class="form-group">
+                <label for="hq-host">Hosts</label>
+                <select
+                  class="form-control"
+                  id="hq-host"
+                  aria-describedby="hq-host-hint hq-host-err"
+                >
+                  <option value="">
+                    Whole site: every host that carries the range
+                  </option>
+                </select>
+                <div class="pb-muted small" id="hq-host-hint">
+                  On the whole site, each host gets a share of commit and max by
+                  NIC speed.
+                </div>
+                <div
+                  class="pb-error"
+                  id="hq-host-err"
+                  data-pointer="/host"
+                  data-for="hq-host"
+                ></div>
+              </div>
+            </fieldset>
+
+            <fieldset class="pb-step">
+              <legend>2. Classes</legend>
+              <p class="pb-muted small">
+                Commit is the guaranteed floor, max the ceiling. Prefixes: one
+                or more CIDRs, separated by commas or spaces.
+              </p>
+              <div id="hq-classes"></div>
+              <div class="pb-actions">
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary"
+                  id="hq-add"
+                >
+                  Add class
+                </button>
+              </div>
+              <div
+                class="pb-error"
+                id="hq-classes-err"
+                data-pointer="/classes"
+              ></div>
+            </fieldset>
+
+            <fieldset class="pb-step">
+              <legend>3. Start and end (UTC)</legend>
+              <div class="form-group">
+                <div class="form-check">
+                  <input
+                    class="form-check-input"
+                    type="checkbox"
+                    id="hq-start-now"
+                    checked
+                  />
+                  <label class="form-check-label" for="hq-start-now"
+                    >Start at submit</label
+                  >
+                </div>
+                <label for="hq-start">Start (UTC)</label>
+                <input
+                  class="form-control"
+                  type="datetime-local"
+                  id="hq-start"
+                  disabled
+                  aria-describedby="hq-start-err"
+                />
+                <div
+                  class="pb-error"
+                  id="hq-start-err"
+                  data-pointer="/schedule/start /schedule"
+                  data-for="hq-start"
+                ></div>
+              </div>
+              <div class="form-group">
+                <div class="form-check">
+                  <input
+                    class="form-check-input"
+                    type="checkbox"
+                    id="hq-end-none"
+                    checked
+                  />
+                  <label class="form-check-label" for="hq-end-none"
+                    >No end</label
+                  >
+                </div>
+                <label for="hq-end">End (UTC)</label>
+                <input
+                  class="form-control"
+                  type="datetime-local"
+                  id="hq-end"
+                  disabled
+                  aria-describedby="hq-end-err"
+                />
+                <div
+                  class="pb-error"
+                  id="hq-end-err"
+                  data-pointer="/schedule/end"
+                  data-for="hq-end"
+                ></div>
+              </div>
+            </fieldset>
+
+            <fieldset class="pb-step">
+              <legend>4. Preview and submit</legend>
+              <div class="form-group">
+                <label for="hq-alias">Alias (optional)</label>
+                <input
+                  class="form-control"
+                  type="text"
+                  id="hq-alias"
+                  maxlength="64"
+                  autocomplete="off"
+                  aria-describedby="hq-alias-err"
+                />
+                <div
+                  class="pb-error"
+                  id="hq-alias-err"
+                  data-pointer="/alias"
+                  data-for="hq-alias"
+                ></div>
+              </div>
+              <div class="pb-actions">
+                <button
+                  type="button"
+                  class="btn btn-secondary"
+                  id="hq-dry"
+                  disabled
+                >
+                  Preview placement
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  id="hq-submit"
+                  disabled
+                >
+                  Submit
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary"
+                  id="hq-cancel"
+                  hidden
+                >
+                  Cancel edit
+                </button>
+                <span class="pb-muted" id="hq-submit-hint" role="status"></span>
+              </div>
+              <div class="pb-error" id="hq-general" role="alert"></div>
+              <div id="hq-preview" aria-live="polite"></div>
+              <details class="mt-3">
+                <summary>Show JSON</summary>
+                <p class="pb-muted small">
+                  The body this page sends. Save it to send with curl.
+                </p>
+                <pre class="pb-json" id="hq-json"></pre>
+              </details>
+            </fieldset>
+
+            <fieldset class="pb-step">
+              <legend>5. Booked host QoS</legend>
+              <div class="pb-actions mb-2">
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary"
+                  id="hq-refresh"
+                >
+                  Refresh
+                </button>
+                <span class="pb-muted" id="hq-list-status" role="status"
+                  >Loading...</span
+                >
+              </div>
+              <div class="pb-error" id="hq-list-err" role="alert"></div>
+              <div class="table-responsive">
+                <table class="table table-sm">
+                  <thead>
+                    <tr>
+                      <th scope="col">Alias</th>
+                      <th scope="col">Scope</th>
+                      <th scope="col">Classes</th>
+                      <th scope="col">State</th>
+                      <th scope="col">Hosts</th>
+                      <th scope="col">Start (UTC)</th>
+                      <th scope="col">End (UTC)</th>
+                      <th scope="col">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="hq-rows"></tbody>
+                </table>
+              </div>
+            </fieldset>
+          </div>
+        </main>
+      </div>
+    </div>
+    <span class="border" style="width: 100%"></span>
+    <script src="assets/js/jquery.min.js"></script>
+    <script src="assets/js/bootstrap.bundle.js"></script>
+    <script src="assets/js/bootstrap.js"></script>
+    <script src="assets/js/main.js"></script>
+    <script src="assets/js/bootstrap-html.js"></script>
+    <script src="assets/js/page/hostqos.js"></script>
+  </body>
+</html>

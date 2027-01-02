@@ -2,3 +2,21 @@
 # Without this file super-linter's bundled ruff config defaults to 120 and flags
 # every long line as a formatting error.
 line-length = 200
+
+[lint]
+# CamelCase module names (QOS.py, Ruler.py, policyService.py) are the package layout and are imported by name.
+ignore = ["N999"]
+
+[lint.per-file-ignores]
+# Tests set environment variables and stub config before importing SiteRM modules.
+"test/*.py" = ["E402"]
+
+[lint.flake8-bugbear]
+# FastAPI resolves these argument defaults per request; they are declarations, not shared mutable values.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Header",
+    "fastapi.Path",
+    "fastapi.Query",
+    "SiteFE.REST.dependencies.forbidExtraQueryParams",
+]

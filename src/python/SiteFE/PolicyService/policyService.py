@@ -21,15 +21,27 @@ from datetime import UTC
 import dictdiffer
 from dateutil import parser
 from rdflib import URIRef
+from SiteFE.Intents.hostqos import withoutStates
+from SiteFE.Intents.network import (
+    ITEM,
+    NO_END,
+    SITE_SCOPE,
+    activeClasses,
+    classShares,
+    hostsState,
+)
 from SiteFE.LookUpService.modules.rdfhelper import RDFHelper  # TODO: Move to general
 from SiteFE.PolicyService.deltachecks import ConflictChecker
 from SiteFE.PolicyService.stateMachine import StateMachine
 from SiteRMLibs.Backends.main import Switch
 from SiteRMLibs.BWService import BWService
 from SiteRMLibs.CustomExceptions import (
+    DeltaNotFound,
     NotFoundError,
     OverlapException,
     ServiceNotReady,
+    TooManyArgumentalValues,
+    UnrecognizedDeltaOption,
     WrongIPAddress,
     exceptionCode,
 )
@@ -87,7 +99,7 @@ class PolicyService(RDFHelper, Timing, BWService):
         else:
             self.logger = getLoggingObject(config=self.config, service="PolicyService")
         self.siteDB = contentDB()
-        self.dbI = getVal(getDBConn("PolicyService", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("PolicyService", self), sitename=self.sitename)
         self.stateMachine = StateMachine(self.config)
         self.switch = Switch(config, sitename)
         self.hosts = {}
@@ -208,7 +220,7 @@ class PolicyService(RDFHelper, Timing, BWService):
         uuid = uri.split(":")[-1].split("+")
         if len(uuid) == 2:
             uuid = uuid[1]
-            for item in out.get("SubnetMapping", {}).get(hostname, {}).get("providesSubnet", {}).keys():
+            for item in out.get("SubnetMapping", {}).get(hostname, {}).get("providesSubnet", {}):
                 if uuid in item:
                     return item
         return None
@@ -249,24 +261,24 @@ class PolicyService(RDFHelper, Timing, BWService):
 
     def _addDefaultTimeBWWrap(self, out):
         """Add default time and bw to all output"""
-        for key in ["vsw", "singleport", "kube", "rst"]:
+        for key in ["vsw", "singleport", "kube", "rst", "hostqos"]:
             out = self._addDefaultTimeBW(out, key)
         return out
 
-    def intOut(self, inport, out):
+    def intOut(self, portUri, out):
         """
         SetDefault for out hostname, port, server, interface and use
         in output dictionary.
         """
-        tmp = [f for f in str(inport)[len(self.prefixes["site"]) :].split(":") if f]
+        tmp = [f for f in str(portUri)[len(self.prefixes["site"]) :].split(":") if f]
         for item in tmp:
             if not len(item.split("+")) > 1:
                 out = out.setdefault(item, {})
         return out
 
-    def hostsOnly(self, inport):
+    def hostsOnly(self, portUri):
         """Scan only host isAliases"""
-        tmp = [f for f in str(inport)[len(self.prefixes["site"]) :].split(":") if f]
+        tmp = [f for f in str(portUri)[len(self.prefixes["site"]) :].split(":") if f]
         for item in tmp:
             if item in self.hosts:
                 return True
@@ -281,24 +293,23 @@ class PolicyService(RDFHelper, Timing, BWService):
             allowMultiple=True,
         )
         if len(out) > 1:
-            raise Exception(f"Multiple isAlias found for {bidPort}")
+            raise TooManyArgumentalValues(f"Multiple isAlias found for {bidPort}")
         if out:
             return str(out[0])
         return ""
 
     @staticmethod
-    def queryGraph(graphIn, sub=None, pre=None, obj=None, search=None, allowMultiple=True):
+    def queryGraph(gIn, sub=None, pre=None, obj=None, search=None, allowMultiple=True):
         """Search inside the graph based on provided parameters."""
         foundItems = []
-        for _sIn, pIn, oIn in graphIn.triples((sub, pre, obj)):
+        for _sIn, pIn, oIn in gIn.triples((sub, pre, obj)):
             if search:
                 if search == pIn:
                     foundItems.append(oIn)
             else:
                 foundItems.append(oIn)
-        if not allowMultiple:
-            if len(foundItems) > 1:
-                raise Exception(f"Search returned multiple entries. Not Supported. Out: {foundItems}")
+        if not allowMultiple and len(foundItems) > 1:
+            raise TooManyArgumentalValues(f"Search returned multiple entries. Not Supported. Out: {foundItems}")
         return foundItems
 
     def getHasNetworkStatus(self, gIn, connectionID, connOut):
@@ -334,7 +345,7 @@ class PolicyService(RDFHelper, Timing, BWService):
                     if parsed.tzinfo is None:
                         parsed = parsed.replace(tzinfo=UTC)
                     temptime = int(parsed.timestamp())
-                except Exception:
+                except (ValueError, OverflowError):
                     temptime = tout[0]
                 try:
                     temptime = int(temptime)
@@ -350,9 +361,9 @@ class PolicyService(RDFHelper, Timing, BWService):
                 continue
             # Check if that entry is already in output and alert if it is
             if mainkey in out.get(key, {}):
-                self.logger.warning(f"Alias {mainkey} already exists in output. Will overwrite")
-                self.logger.warning(f"Old: {out[key][mainkey]}")
-                self.logger.warning(f"New: {mainval}")
+                self.logger.warning("Alias %s already exists in output. Will overwrite", mainkey)
+                self.logger.warning("Old: %s", out[key][mainkey])
+                self.logger.warning("New: %s", mainval)
             out.setdefault(key, {})[mainkey] = mainval
 
     def _parseHostInfo(self, gIn, out):
@@ -369,7 +380,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             allAliases = set(kubeAliases.keys()) | set(configAliases.keys())
 
             for intf in allAliases:
-                self.logger.info(f"Parsing Kube requests for {host} and {intf}")
+                self.logger.info("Parsing Kube requests for %s and %s", host, intf)
 
                 connID = f"{self.prefixes['site']}:{host}:{intf}"
                 tmpOut = self.parseL2Ports(gIn, URIRef(connID), {}, True)
@@ -416,6 +427,7 @@ class PolicyService(RDFHelper, Timing, BWService):
         out = self._parseHostInfo(gIn, out)
         # Parse single ports which are not connected to any service
         out = self._parseSinglePort(gIn, out)
+        out = self._parseHostQoS(gIn, out)
         # Generate new default start and end time
         self.__generateStartEnd()
         out = self._addDefaultTimeBWWrap(out)
@@ -446,9 +458,9 @@ class PolicyService(RDFHelper, Timing, BWService):
                             else:
                                 routeVals["value"] = str(mrsvals[index])
                             routeVals["key"] = str(item)
-                            self.logger.debug(f"Route item: {routeVals}")
+                            self.logger.debug("Route item: %s", routeVals)
                 else:
-                    self.logger.warning(f"Either val or type not defined. Key: {str(item)}, Type: {mrstypes}, Val: {mrsvals}")
+                    self.logger.warning("Either val or type not defined. Key: %s, Type: %s, Val: %s", str(item), mrstypes, mrsvals)
         self.scannedRoutes.append(str(connID))
         return ""
 
@@ -462,7 +474,7 @@ class PolicyService(RDFHelper, Timing, BWService):
 
     def parsel3Request(self, gIn, returnout, switchName):
         """Parse Layer 3 Delta Request."""
-        self.logger.info(f"Lets try to get connection ID subject for {self.prefixes['main']}")
+        self.logger.info("Lets try to get connection ID subject for %s", self.prefixes["main"])
         for iptype in ["ipv4", "ipv6"]:
             uri = f"{self.prefixes['main']}-{iptype}"
             for rsttype in [
@@ -576,24 +588,45 @@ class PolicyService(RDFHelper, Timing, BWService):
             scanVals["uri"] = str(item)
             self.getTimeScheduling(gIn, item, returnout)
             self._hasTags(gIn, item, scanVals)
-            for key in [
-                "availableCapacity",
-                "granularity",
-                "maximumCapacity",
-                "priority",
-                "reservableCapacity",
-                "type",
-                "unit",
-            ]:
-                out = self.queryGraph(gIn, item, search=URIRef(f"{self.prefixes['mrs']}{key}"))
-                if out:
-                    try:
-                        scanVals[key] = int(out[0])
-                    except ValueError:
-                        scanVals[key] = str(out[0])
+            self._bwServiceParams(gIn, item, scanVals)
 
-    def _hasNetwork(self, gIn, bidPort, returnout, vswParams=False):
-        """Query Graph and get ip address, type and uri"""
+    def _bwServiceParams(self, gIn, bwuri, scanVals):
+        """Read the BandwidthService values of bwuri into scanVals"""
+        for key in [
+            "availableCapacity",
+            "granularity",
+            "maximumCapacity",
+            "priority",
+            "reservableCapacity",
+            "type",
+            "unit",
+        ]:
+            out = self.queryGraph(gIn, bwuri, search=URIRef(f"{self.prefixes['mrs']}{key}"))
+            if out:
+                try:
+                    scanVals[key] = int(out[0])
+                except ValueError:
+                    scanVals[key] = str(out[0])
+
+    def _parseHostQoS(self, gIn, out):
+        """Parse host QoS classes of the site and host hostqos services into out['hostqos'][<class>][<'site' or host>][ITEM]"""
+        scopes = {SITE_SCOPE: f"{self.prefixes['site']}:service+hostqos"}
+        scopes.update({host: f"{self.prefixes['site']}:{host}:service+hostqos" for host in self.hosts})
+        for scope, svcuri in scopes.items():
+            for bwuri in self.queryGraph(gIn, URIRef(svcuri), search=URIRef(f"{self.prefixes['nml']}hasService")):
+                # hasService _params holds the state roll-up; a fresh parse needs the key too, or every stored class looks modified.
+                item = {"uri": str(bwuri), "hasService": {"uri": str(bwuri), "_params": {}}}
+                name = self.queryGraph(gIn, bwuri, search=URIRef(f"{self.prefixes['nml']}name"))
+                item["name"] = str(name[0]) if name else str(bwuri).rsplit("+", 1)[-1]
+                self.getTimeScheduling(gIn, bwuri, item)
+                self._hasNetwork(gIn, bwuri, item, prefixLists=True)
+                self._bwServiceParams(gIn, bwuri, item["hasService"])
+                # Lifetime and tag also at class level, where Timing and checkActiveConfig look for them.
+                out.setdefault("hostqos", {})[str(bwuri)] = {"_params": copy.deepcopy(item.get("_params", {})), scope: {ITEM: item}}
+        return out
+
+    def _hasNetwork(self, gIn, bidPort, returnout, vswParams=False, prefixLists=False):
+        """Query Graph and get ip address, type and uri; prefixLists also keeps ipv4/ipv6-prefix-list values as lists"""
         if not vswParams:
             self._hasTags(gIn, bidPort, returnout)
         # Get all hasNetworkAddress items
@@ -612,6 +645,8 @@ class PolicyService(RDFHelper, Timing, BWService):
                 name = "ipv4-address"
             elif out1 and "ipv6-address" in str(out1):
                 name = "ipv6-address"
+            elif prefixLists and out1 and str(out1[0]) in ("ipv4-prefix-list", "ipv6-prefix-list"):
+                name = str(out1[0])
             else:
                 continue
             vals = scanVals.setdefault(name, {})
@@ -619,7 +654,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             vals["type"] = "|".join([str(item) for item in sorted(out1)])
             out2 = self.queryGraph(gIn, item, search=URIRef(f"{self.prefixes['mrs']}value"))
             if out2:
-                vals["value"] = str(out2[0])
+                vals["value"] = [val.strip() for val in str(out2[0]).split(",") if val.strip()] if name.endswith("-list") else str(out2[0])
             self._hasTags(gIn, item, vals, False, vswParams)
 
     def _recordMapping(self, subnet, returnout, mappingKey, subKey, val=""):
@@ -714,7 +749,7 @@ class PolicyService(RDFHelper, Timing, BWService):
 
     def parsel2Request(self, gIn, returnout, _switchName):
         """Parse L2 request."""
-        self.logger.info(f"Lets try to get connection ID subject for {self.prefixes['main']}")
+        self.logger.info("Lets try to get connection ID subject for %s", self.prefixes["main"])
         cout = self.queryGraph(
             gIn,
             URIRef(self.prefixes["main"]),
@@ -725,7 +760,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             returnout.setdefault("vsw", {})
             connOut = returnout["vsw"].setdefault(str(connectionID), {})
             self._hasTags(gIn, connectionID, connOut)
-            self.logger.info(f"This is our connection ID: {connectionID}")
+            self.logger.info("This is our connection ID: %s", connectionID)
             out = self.queryGraph(gIn, connectionID, search=URIRef(f"{self.prefixes['nml']}labelSwapping"))
             if out:
                 connOut.setdefault("_params", {}).setdefault("labelSwapping", str(out[0]))
@@ -762,7 +797,7 @@ class PolicyService(RDFHelper, Timing, BWService):
                 del tmpcopy["_params"]
                 tmpstates = dictSearch("networkstatus", tmpcopy, [], ["hasService"])
                 globst = self.identifyglobalstate(tmpstates)
-                self.logger.debug(f"Identified global state for {key} as {globst}. All states: {tmpstates}")
+                self.logger.debug("Identified global state for %s as %s. All states: %s", key, globst, tmpstates)
                 self.newActive["output"]["vsw"][key]["_params"]["networkstatus"] = globst
 
     def _deltaStatePorts(self, hostEntry, hostname, hostport):
@@ -778,7 +813,14 @@ class PolicyService(RDFHelper, Timing, BWService):
     def recordDeltaStates(self):
         """Record delta states in activeDeltas output"""
         changed = False
+        hostqos = {}
         for dbout in self.dbI.get("deltatimestates", limit=100, orderby=["insertdate", "DESC"]):
+            if dbout["uuidtype"] == "hostqos":
+                # Newest first: keep the first report per class, host and port.
+                hostqos.setdefault(dbout["uuid"], {}).setdefault(dbout["hostname"], {}).setdefault(dbout["hostport"], dbout["uuidstate"])
+                changed = True
+                self.dbI.delete("deltatimestates", [["id", dbout["id"]]])
+                continue
             hostEntry = self.newActive["output"].get(dbout["uuidtype"], {}).get(dbout["uuid"], {}).get(dbout["hostname"], {})
             for port in self._deltaStatePorts(hostEntry, dbout["hostname"], dbout["hostport"]):
                 actEntry = hostEntry[port]
@@ -789,8 +831,37 @@ class PolicyService(RDFHelper, Timing, BWService):
                     actEntry["hasService"]["_params"]["networkstatus"] = dbout["uuidstate"]
             changed = True
             self.dbI.delete("deltatimestates", [["id", dbout["id"]]])
+        self._hostQoSStates(hostqos)
         self.topLevelDeltaState()
         return changed
+
+    def _hostQoSStates(self, reports):
+        """Keep per-host host QoS states (previous run plus new reports) for the NICs that carry each class now, and roll them up into networkstatus."""
+        output = self.newActive["output"]
+        oldConf = self.currentActive.get("output", {}).get("hostqos", {})
+        state = hostsState(self.hosts, output, getUTCnow())
+        for cls in activeClasses(state, 0, NO_END):
+            entry = output["hostqos"][cls["uri"]]
+            item = entry[cls["scope"]][ITEM]
+            params = item.setdefault("_params", {})
+            states = {}
+            # Agents report only a state that differs from the stored one, and no Agent has seen changed class content yet.
+            if withoutStates(oldConf.get(cls["uri"])) == withoutStates(entry):
+                states = copy.deepcopy(oldConf[cls["uri"]][cls["scope"]][ITEM].get("_params", {}).get("hoststates", {}))
+                for host, ports in reports.get(cls["uri"], {}).items():
+                    states.setdefault(host, {}).update(ports)
+            # A range that moved away from a NIC must not keep its old state in the roll-up.
+            placed = classShares(state, cls, None if cls["scope"] == SITE_SCOPE else cls["scope"])
+            params["hoststates"] = {}
+            for host, ports in states.items():
+                for port, val in ports.items():
+                    if (host, port) in placed:
+                        params["hoststates"].setdefault(host, {})[port] = val
+            # A NIC that carries the class but has not reported has not applied it.
+            params["networkstatus"] = self.identifyglobalstate([params["hoststates"].get(host, {}).get(port, "deactivated") for host, port in placed])
+            # The class and its BandwidthService rows report the same roll-up, as vsw does.
+            entry.setdefault("_params", {})["networkstatus"] = params["networkstatus"]
+            item.setdefault("hasService", {}).setdefault("_params", {})["networkstatus"] = params["networkstatus"]
 
     def generateActiveConfigDict(self, currentGraph, usedIPs, usedVLANs):
         """Generate new config from parser model."""
@@ -825,12 +896,12 @@ class PolicyService(RDFHelper, Timing, BWService):
             except (OverlapException, WrongIPAddress, ServiceNotReady) as ex:
                 self.stateMachine.modelstatechanger(self.dbI, "failed", errmsg=getError(ex), **delta)
                 # If delta apply failed we return right away without writing new Active config
-                self.logger.debug(f"There was failure applying delta. Failure {ex}")
+                self.logger.debug("There was failure applying delta. Failure %s", ex)
                 # Overwrite back the model with original before failure.
                 currentGraph = copy.deepcopy(gCopy)
-            except Exception as ex:
-                self.logger.error(f"Unexpected error during delta application: {ex}")
-                self.logger.error(f"Full traceback: {traceback.format_exc()}")
+            except Exception as ex:  # noqa: BLE001  any error fails this delta only, PolicyService keeps running
+                self.logger.error("Unexpected error during delta application: %s", ex)
+                self.logger.error("Full traceback: %s", traceback.format_exc())
                 self.stateMachine.modelstatechanger(self.dbI, "failed", errmsg=getError(ex), **delta)
                 currentGraph = copy.deepcopy(gCopy)
 
@@ -849,7 +920,7 @@ class PolicyService(RDFHelper, Timing, BWService):
                 ignore={"usedIPs", "usedVLANs"},
             )
         ):
-            self.logger.debug(f"New diff: {diff}")
+            self.logger.debug("New diff: %s", diff)
         self.currentActive["output"] = copy.deepcopy(self.newActive["output"])
 
         # Check if there is any conflict with expired entities
@@ -918,16 +989,22 @@ class PolicyService(RDFHelper, Timing, BWService):
                 int(override["endtimestamp"]),
             )
             args = ()
-            for key in ["singleport", "kube", "rst", "vsw"]:
+            for key in ["singleport", "kube", "rst", "vsw", "hostqos"]:
                 if instanceid in newconf.get(key, {}):
                     args = (key, instanceid)
                     break
             if not args:
-                self.logger.warning(f"Instance ID {instanceid} not found in current active config. Skipping override.")
+                self.logger.warning("Instance ID %s not found in current active config. Skipping override.", instanceid)
                 continue
-            self.logger.info(f"Applying forced override for instance {instanceid} with timestamps {timestamps}")
-            # Set lifetime for all subitems
-            __loopsubitems(currentActive[args[0]][args[1]], newconf[args[0]][args[1]], timestamps)
+            self.logger.info("Applying forced override for instance %s with timestamps %s", instanceid, timestamps)
+            if args[0] == "hostqos":
+                # The model keeps a class lifetime only on the class; anywhere else it is lost and the class looks modified next run.
+                entry = newconf["hostqos"][instanceid]
+                for item in [entry] + [sub[ITEM] for name, sub in entry.items() if name != "_params" and isinstance(sub, dict) and isinstance(sub.get(ITEM), dict)]:
+                    __setlifetime(item.setdefault("_params", {}), timestamps)
+            else:
+                # Set lifetime for all subitems
+                __loopsubitems(currentActive[args[0]][args[1]], newconf[args[0]][args[1]], timestamps)
             # Only the newest row of an instance counts; its older rows are removed with it.
             applied.add(instanceid)
             self.dbI.delete("instancestartend", [["id", override["id"]]])
@@ -959,7 +1036,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             if fname.endswith(".tmp"):
                 continue
             fullpath = os.path.join(fnewdir, fname)
-            self.logger.info(f"Processing delta {fullpath}")
+            self.logger.info("Processing delta %s", fullpath)
             out = self.acceptDelta(fullpath)
             # Write output to a new file in finished directory
             self.siteDB.saveContent(os.path.join(ffinishdir, fname), out)
@@ -981,7 +1058,7 @@ class PolicyService(RDFHelper, Timing, BWService):
             elif action == "addition":
                 currentGraph += gIn
             else:
-                raise Exception(f"Unknown delta action. Action submitted {action}")
+                raise UnrecognizedDeltaOption(f"Unknown delta action. Action submitted {action}")
         return currentGraph
 
     def _addDeltasToModel(self, currentGraph, deltaContent):
@@ -991,7 +1068,7 @@ class PolicyService(RDFHelper, Timing, BWService):
                 continue
             if key not in ["reduction", "addition"]:
                 continue
-            self.logger.debug(f"Adding Content {value} for key {key}")
+            self.logger.debug("Adding Content %s for key %s", value, key)
             with tempfile.NamedTemporaryFile(delete=False, mode="w+") as fd:
                 tmpFile = fd.name
                 try:
@@ -1004,7 +1081,7 @@ class PolicyService(RDFHelper, Timing, BWService):
 
     def _addAllPendingDeltas(self, currentGraph):
         """Add all accepted deltas to the current graph."""
-        self.logger.info(f"Adding all accepted deltas to the current graph, not older than {DELTA_COMMIT_TIMEOUT} seconds")
+        self.logger.info("Adding all accepted deltas to the current graph, not older than %s seconds", DELTA_COMMIT_TIMEOUT)
         for delta in self.dbI.get(
             "deltas",
             search=[
@@ -1014,17 +1091,17 @@ class PolicyService(RDFHelper, Timing, BWService):
             limit=50,
         ):
             delta["content"] = evaldict(delta["content"])
-            self.logger.debug(f"Adding delta {delta['uid']} to current graph")
+            self.logger.debug("Adding delta %s to current graph", delta["uid"])
             currentGraph = self._addDeltasToModel(currentGraph, delta["content"])
         # We also need to add all committing, committed, activating
         for state in ["committing", "committed", "activating"]:
-            self.logger.info(f"Adding all {state} deltas to the current graph")
+            self.logger.info("Adding all %s deltas to the current graph", state)
             # We limit to 50 deltas, so we do not overload the system
             # This is needed for cases when we have multiple deltas in committing state
             # and we want to apply them all at once.
             for delta in self.dbI.get("deltas", search=[["state", state]], limit=50):
                 delta["content"] = evaldict(delta["content"])
-                self.logger.debug(f"Adding delta {delta['uid']} to current graph")
+                self.logger.debug("Adding delta %s to current graph", delta["uid"])
                 currentGraph = self._addDeltasToModel(currentGraph, delta["content"])
         return currentGraph
 
@@ -1041,7 +1118,7 @@ class PolicyService(RDFHelper, Timing, BWService):
         self.currentActive["output"]["usedVLANs"] = activeDeltasDB["output"].get("usedVLANs", {})
         self.newActive = {"output": {}}
         fileContent = self.siteDB.getFileContentAsJson(deltapath)
-        self.logger.info(f"Called Accept Delta. Content Location: {deltapath}")
+        self.logger.info("Called Accept Delta. Content Location: %s", deltapath)
         self.siteDB.removeFile(deltapath)
         toDict = dict(fileContent)
         toDict["State"] = "accepting"
@@ -1053,19 +1130,19 @@ class PolicyService(RDFHelper, Timing, BWService):
             try:
                 self.conflictChecker.checkConflicts(self, self.newActive["output"], self.currentActive["output"], True)
             except (OverlapException, WrongIPAddress, ServiceNotReady) as ex:
-                self.logger.info(f"There was failure accepting delta. Failure {ex}")
+                self.logger.info("There was failure accepting delta. Failure %s", ex)
                 toDict["State"] = "failed"
                 toDict["Error"] = getError(ex)
                 self.stateMachine.failed(self.dbI, toDict)
                 return toDict
-            except Exception as ex:
-                self.logger.error(f"Unexpected error during delta acceptance: {ex}")
-                self.logger.error(f"Full traceback: {traceback.format_exc()}")
+            except Exception as ex:  # noqa: BLE001  any error fails this delta only, PolicyService keeps running
+                self.logger.error("Unexpected error during delta acceptance: %s", ex)
+                self.logger.error("Full traceback: %s", traceback.format_exc())
                 toDict["State"] = "failed"
                 toDict["Error"] = getError(ex)
                 self.stateMachine.failed(self.dbI, toDict)
                 return toDict
-        except (IOError, NotFoundError) as ex:
+        except (OSError, NotFoundError) as ex:
             toDict["State"] = "failed"
             toDict["Error"] = getError(ex)
             self.stateMachine.failed(self.dbI, toDict)
@@ -1089,11 +1166,11 @@ def execute(config=None, args=None):
             elif args.action == "acceptid" and args.deltaid:
                 delta = policer.dbI.get("deltas", search=[["uid", args.deltaid]], limit=1)
                 if not delta:
-                    raise Exception(f"Delta {args.deltaid} not found in database")
+                    raise DeltaNotFound(f"Delta {args.deltaid} not found in database")
                 delta = delta[0]
                 delta["content"] = evaldict(delta["content"])
-                tmpfd = tempfile.NamedTemporaryFile(delete=False, mode="w+")
-                tmpfd.close()
+                with tempfile.NamedTemporaryFile(delete=False, mode="w+") as tmpfd:
+                    pass
                 policer.siteDB.saveContent(tmpfd.name, delta)
                 out = policer.acceptDelta(tmpfd.name)
                 pprint.pprint(out)

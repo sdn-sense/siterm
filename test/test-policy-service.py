@@ -24,6 +24,7 @@ with tempfile.NamedTemporaryFile("w", suffix=".yaml") as _conf:
         from SiteFE.PolicyService import policyService as polmod
         from SiteFE.PolicyService.policyService import PolicyService
         from SiteFE.PolicyService.stateMachine import StateMachine
+        from SiteRMLibs.CustomExceptions import TooManyArgumentalValues, UnrecognizedDeltaOption  # pylint: disable=ungrouped-imports
 
 # pylint: disable=protected-access
 
@@ -369,6 +370,35 @@ class CommittingTest(unittest.TestCase):
         self.assertEqual([c.args[1] for c in state.call_args_list], ["committed", "committed"])
         self.assertEqual([c.kwargs["uid"] for c in state.call_args_list], ["d1", "d2"])
         self.assertEqual([(c.args[1], c.kwargs["uid"]) for c in model.call_args_list], [("add", "d1"), ("add", "d2")])
+
+
+class ModelErrorTypeTest(unittest.TestCase):
+    """Model and delta errors raise specific SiteRM exceptions that the targeted except clauses do not swallow."""
+
+    def setUp(self):
+        self.pol = _policy()
+        self.graph = Graph()
+        self.port = URIRef(f"{SITE}:sw1:port+1")
+        for peer in ("a", "b"):
+            self.graph.add((self.port, URIRef(f"{NML}isAlias"), URIRef(f"{SITE}:peer:{peer}")))
+
+    def test_multiple_isalias(self):
+        """Two isAlias values on one port raise TooManyArgumentalValues, not a bare Exception."""
+        with self.assertRaises(TooManyArgumentalValues):
+            self.pol.getisAlias(self.graph, self.port)
+
+    def test_query_not_multiple(self):
+        """queryGraph with allowMultiple=False and several matches raises TooManyArgumentalValues."""
+        with self.assertRaises(TooManyArgumentalValues):
+            PolicyService.queryGraph(self.graph, self.port, search=URIRef(f"{NML}isAlias"), allowMultiple=False)
+
+    def test_unknown_delta_action(self):
+        """deltaToModel with an action other than addition or reduction raises UnrecognizedDeltaOption."""
+        with tempfile.NamedTemporaryFile("w", suffix=".nt", delete=False) as fd:
+            fd.write(f'<{SITE}:a> <{NML}name> "x" .\n')
+        self.addCleanup(os.unlink, fd.name)
+        with self.assertRaises(UnrecognizedDeltaOption):
+            self.pol.deltaToModel(self.graph, fd.name, "modify")
 
 
 if __name__ == "__main__":
