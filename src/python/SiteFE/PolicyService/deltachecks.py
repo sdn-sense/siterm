@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Check for conflicting deltas
 
 Authors:
@@ -12,6 +11,9 @@ import itertools
 from pprint import pprint
 
 from deepdiff import DeepDiff
+from SiteFE.Intents.hostqos import checkActiveClass, withoutStates
+from SiteFE.Intents.models import IntentError
+from SiteFE.Intents.network import ITEM, SITE_SCOPE, hostQoSUsed, hostsState
 from SiteRMLibs.BWService import BWService
 from SiteRMLibs.CustomExceptions import (
     NoOptionError,
@@ -224,7 +226,7 @@ class ConflictChecker(Timing, BWService):
         """Check if Vlan equal. Raise error if True"""
         v1, v2 = vlan1.get("vlan", None), vlan2.get("vlan", None)
         if not v1 or not v2:
-            self.logger.debug(f"Vlan not available for {self.newid} or {self.oldid}. Input: {vlan1}, {vlan2}")
+            self.logger.debug("Vlan not available for %s or %s. Input: %s, %s", self.newid, self.oldid, vlan1, vlan2)
             return
         if v1 == v2:
             raise OverlapException(
@@ -283,7 +285,7 @@ class ConflictChecker(Timing, BWService):
     def _getVlans(dataIn):
         """Get Vlans in request"""
         out = []
-        for _, val in dataIn.items():
+        for val in dataIn.values():
             for key1, val1 in val.items():
                 if key1 == "hasLabel" and "value" in val1 and val1["value"] not in out:
                     out.append(val1["value"])
@@ -331,9 +333,51 @@ class ConflictChecker(Timing, BWService):
                                 continue
                             if "bandwidth" in item:
                                 usedBW += item["bandwidth"]
-                                self.logger.debug(f"Used BW on {hostname} {portName} by {self.oldid}: {item['bandwidth']} Mbps")
-        self.logger.info(f"Total used BW on {hostname} {portName}: {usedBW} Mbps")
+                                self.logger.debug("Used BW on %s %s by %s: %s Mbps", hostname, portName, self.oldid, item["bandwidth"])
+        self.logger.info("Total used BW on %s %s: %s Mbps", hostname, portName, usedBW)
         return usedBW
+
+    def _hostQoSUsed(self, polcls, hostname, intf, connItems, oldConfig):
+        """Return Mbit/s that active host QoS classes commit on a host NIC during the connection lifetime"""
+        timings = self._getTimings(connItems)
+        state = hostsState(polcls.hosts, oldConfig, getUTCnow())
+        return hostQoSUsed(state, timings["start"], timings["end"]).get((hostname, intf), 0)
+
+    @staticmethod
+    def _checkHostQoSClass(site, connID, entry):
+        """Raise OverlapException for a class that is not capped or not under its hostqos service URI."""
+        for scope, val in entry.items():
+            if scope == "_params" or not isinstance(val, dict):
+                continue
+            # PolicyService books an uncapped or untyped class at its default bandwidth, which nobody asked for.
+            bwtype = val.get(ITEM, {}).get("hasService", {}).get("type")
+            if bwtype not in ("guaranteedCapped", "softCapped"):
+                raise OverlapException(f"Host QoS {connID}: bandwidth type {bwtype} is not supported; use guaranteedCapped or softCapped")
+            # LookUpService rewrites a class URI outside the site prefix into a different URI.
+            svcuri = f"{site}:service+hostqos" if scope == SITE_SCOPE else f"{site}:{scope}:service+hostqos"
+            if site and not connID.startswith(f"{svcuri}:"):
+                raise OverlapException(f"Host QoS {connID}: class URI must start with {svcuri}:")
+
+    def checkhostqos(self, cls, items, oldConfig, newConfig, newDelta=False):
+        """Check new and modified host QoS classes one by one against the rest of the new config, as the hostqos intent resolver does"""
+        state = hostsState(cls.hosts, {**newConfig, "hostqos": {}}, getUTCnow())
+        # Stored classes carry Agent states a fresh parse does not have; they must not make a class look modified.
+        oldRequests = {"hostqos": {uri: withoutStates(entry) for uri, entry in oldConfig.get("hostqos", {}).items()}}
+        pending = []
+        for connID, connItems in items.items():
+            self.newid = connID
+            if self._isModify(oldRequests, withoutStates(connItems), newDelta) == "unchanged":
+                state.active["hostqos"][connID] = connItems
+            else:
+                pending.append(connID)
+        for connID in pending:
+            self._checkHostQoSClass(cls.prefixes["site"], connID, items[connID])
+            try:
+                checkActiveClass(state, connID, items[connID])
+            except IntentError as ex:
+                raise OverlapException(f"Host QoS {connID}: {ex.detail}") from ex
+            state.active["hostqos"][connID] = items[connID]
+            state.cache.clear()
 
     def _checkRemainingBandwidth(self, polcls, hostname, hostitems, connItems, oldConfig):
         """Check Remaining Bandwidth on device ports"""
@@ -346,8 +390,9 @@ class ConflictChecker(Timing, BWService):
                 if not maxHostBW:
                     continue
                 usedBW = self._bwOverlapCalculation(hostname, portIP["interface"], connItems, oldConfig)
+                usedBW += self._hostQoSUsed(polcls, hostname, portIP["interface"], connItems, oldConfig)
                 remainingBW = int(maxHostBW) - portIP.get("bandwidth", 0) - usedBW
-                self.logger.debug(f"BW on {hostname} {portIP['interface']} after applying new delta. Max: {maxHostBW}, Used: {usedBW}, Remaining: {remainingBW} Mbps")
+                self.logger.debug("BW on %s %s after applying new delta. Max: %s, Used: %s, Remaining: %s Mbps", hostname, portIP["interface"], maxHostBW, usedBW, remainingBW)
                 if remainingBW < 0:
                     msg = f"Insufficient bandwidth on {hostname} {portIP['interface']}. After all checks, remaining BW: {maxHostBW - usedBW} Mbps;"
                     msg += f" After applying delta: {remainingBW} Mbps; Max available: {maxHostBW} Mbps; Used: {usedBW} Mbps; Requested: {portIP.get('bandwidth', 0)} Mbps"
@@ -360,7 +405,7 @@ class ConflictChecker(Timing, BWService):
                 remainingBW = int(portData["bandwidth"]) - portIP.get("bandwidth", 0)
                 usedBW = self._bwOverlapCalculation(hostname, portIP["interface"], connItems, oldConfig)
                 remainingBW -= usedBW
-                self.logger.debug(f"BW on {hostname} {portIP['interface']} after applying new delta. Max: {portData['bandwidth']}, Used: {usedBW}, Remaining: {remainingBW} Mbps")
+                self.logger.debug("BW on %s %s after applying new delta. Max: %s, Used: %s, Remaining: %s Mbps", hostname, portIP["interface"], portData["bandwidth"], usedBW, remainingBW)
                 if remainingBW < 0:
                     msg = f"Insufficient bandwidth on {hostname} {portIP['interface']}. After all checks, remaining BW: {portData.get('bandwidth', 0) - usedBW} Mbps;"
                     msg += f" After applying delta: {remainingBW} Mbps; Max available: {portData.get('bandwidth', 0)} Mbps; Used: {usedBW} Mbps; Requested: {portIP.get('bandwidth', 0)} Mbps"
@@ -368,14 +413,14 @@ class ConflictChecker(Timing, BWService):
                     raise OverlapException(msg)
             # Unknown Host/Switch/Device
             else:
-                self.logger.error(f"Hostname {hostname} not found in hosts or switches.")
+                self.logger.error("Hostname %s not found in hosts or switches.", hostname)
 
     @staticmethod
     def _getRSTIPs(dataIn):
         """Get All IPs from RST definition"""
         out = {}
         for key in ["ipv4", "ipv6"]:
-            for _route, routeItems in dataIn.get(key, {}).get("hasRoute", {}).items():
+            for routeItems in dataIn.get(key, {}).get("hasRoute", {}).values():
                 nextHop = routeItems.get("nextHop", {}).get(f"{key}-address", {}).get("value", None)
                 if nextHop:
                     out.setdefault(key, {})
@@ -403,9 +448,7 @@ class ConflictChecker(Timing, BWService):
         """Check if 2 deltas overlap for timing"""
         dates1 = self.getTimeRanges(newitem)
         dates2 = self.getTimeRanges(oldItem)
-        if self._overlap_count(dates1, dates2):
-            return True
-        return False
+        return bool(self._overlap_count(dates1, dates2))
 
     def checkEnd(self, connItems, oldItems):
         """Check if end date is in past"""
@@ -414,8 +457,8 @@ class ConflictChecker(Timing, BWService):
         if oldItems and self.getTimeRanges(connItems) == self.getTimeRanges(oldItems):
             return
         if self.checkIfEnded(connItems):
-            self.logger.debug(f"End date is in past for {self.newid}")
-            self.logger.debug(f"Connection Items: {connItems}")
+            self.logger.debug("End date is in past for %s", self.newid)
+            self.logger.debug("Connection Items: %s", connItems)
             raise OverlapException(f"End date is in past for {self.newid}. Cannot modify or add new resources.")
 
     def _checkIPOverlaps(self, nStats, connItems, hostname, oldConfig):
@@ -471,7 +514,7 @@ class ConflictChecker(Timing, BWService):
                 self.logger.debug(oldConfig[self.checkmethod][self.newid])
                 self.logger.debug(connItems)
                 self.logger.debug("=" * 50)
-                self.logger.info(f"Diff for {self.newid}:")
+                self.logger.info("Diff for %s:", self.newid)
                 self.logger.info(pprint(diff))
                 retstate = "modified"
             if oldConfig[self.checkmethod][self.newid] == connItems:
@@ -488,15 +531,15 @@ class ConflictChecker(Timing, BWService):
 
     def __printSummary(self, idstatetrack):
         """Print Summary of id state track"""
-        self.logger.info(f"Summary of {self.checkmethod} instances:")
+        self.logger.info("Summary of %s instances:", self.checkmethod)
         for key, vals in idstatetrack.items():
-            self.logger.info(f"{key}: {vals}")
+            self.logger.info("%s: %s", key, vals)
 
     @staticmethod
     def _checkIsAlias(polcls, hostname, hostitems):
         """Check if isAlias match what is inside the configuration"""
         for intf, vals in hostitems.items():
-            if "isAlias" in vals and vals["isAlias"]:
+            if vals.get("isAlias"):
                 # If isAlias is set, check if it is in the configuration
                 confAlias = ConflictChecker._getConfPort(polcls, hostname, intf).get("isAlias", None)
                 if confAlias and not vals["isAlias"].startswith(confAlias):
@@ -563,7 +606,7 @@ class ConflictChecker(Timing, BWService):
                     self._checkIsAlias(cls, hostname, hostitems)
                     # Check if remaining BW is > 0
                     self._checkRemainingBandwidth(cls, hostname, hostitems, connItems, oldConfig)
-        for oldID in oldConfig.get(self.checkmethod, {}).keys():
+        for oldID in oldConfig.get(self.checkmethod, {}):
             if oldID not in svcitems:
                 idstatetrack.setdefault("deleted", {}).append(oldID)
         self.__printSummary(idstatetrack)
@@ -605,19 +648,17 @@ class ConflictChecker(Timing, BWService):
             self.oldid = oldID
             if oldID == self.newid:
                 continue
-            # Check if 2 items overlap
-            if self._checkIfOverlap(connItems, oldItems):
-                # If 2 items overlap, and have same host for config
-                # Check that vlans and IPs are not overlapping
-                if oldItems.get(hostname, {}):
-                    oStats = self._getRSTIPs(oldItems[hostname])
-                    for key in ["ipv4", "ipv6"]:
-                        self._checkIfIPOverlap(
-                            nStats.get(key, {}).get("nextHop", ""),
-                            oStats.get(key, {}).get("nextHop", ""),
-                            key,
-                        )
-                        self._checkRSTIPOverlap(nStats.get(key, {}), oStats.get(key, {}), key)
+            # If 2 items overlap in time and have same host for config,
+            # check that vlans and IPs are not overlapping
+            if self._checkIfOverlap(connItems, oldItems) and oldItems.get(hostname, {}):
+                oStats = self._getRSTIPs(oldItems[hostname])
+                for key in ["ipv4", "ipv6"]:
+                    self._checkIfIPOverlap(
+                        nStats.get(key, {}).get("nextHop", ""),
+                        oStats.get(key, {}).get("nextHop", ""),
+                        key,
+                    )
+                    self._checkRSTIPOverlap(nStats.get(key, {}), oStats.get(key, {}), key)
 
     def checkrst(self, cls, rstitems, oldConfig, newDelta=False):
         """Check rst Service"""
@@ -662,6 +703,8 @@ class ConflictChecker(Timing, BWService):
                 self.checkvsw(cls, ditems, oldConfig, newDelta)
             elif dkey == "rst":
                 self.checkrst(cls, ditems, oldConfig, newDelta)
+            elif dkey == "hostqos":
+                self.checkhostqos(cls, ditems, oldConfig, newConfig, newDelta)
         return False
 
     def checkActiveConfig(self, activeConfig):
@@ -680,6 +723,10 @@ class ConflictChecker(Timing, BWService):
                     # A leftover mapping makes LookUpService re-add the subnet and PolicyService re-create it.
                     for hostmap in newconf.get("SubnetMapping", {}).values():
                         hostmap.get("providesSubnet", {}).pop(subnet, None)
+        for uri, entry in activeConfig.get("hostqos", {}).items():
+            if self._ended(entry):
+                cleaned.append(uri)
+                newconf["hostqos"].pop(uri, None)
         # RST Cleanup
         for rkey, rval in {
             "providesRoute": "RoutingMapping",
@@ -687,7 +734,7 @@ class ConflictChecker(Timing, BWService):
         }.items():
             for host, pRoutes in activeConfig.get(rval, {}).items():
                 for route, rdict in pRoutes.get(rkey, {}).items():
-                    for iptype in rdict.keys():
+                    for iptype in rdict:
                         if self._ended(activeConfig.get("rst", {}).get(route, {}).get(host, {}).get(iptype, {})):
                             cleaned.append(route)
                             newconf[rval][host][rkey].pop(route, None)

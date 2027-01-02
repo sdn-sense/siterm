@@ -176,7 +176,7 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
         self.sitename = sitename
         self.config = config
         self.logger = getLoggingObject(config=self.config, service="LookUpService")
-        self.dbI = getVal(getDBConn("LookUpService", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("LookUpService", self), sitename=self.sitename)
         self.newGraph = None
         self.shared = "notshared"
         self.hosts = {}
@@ -230,7 +230,7 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
     def _getUniqueVlanURIs(self, qtype):
         """Get Unique URI for VLANs"""
         # pylint: disable=too-many-nested-blocks
-        for _subnet, hostDict in self.activeDeltas.get("output", {}).get(qtype, {}).items():
+        for hostDict in self.activeDeltas.get("output", {}).get(qtype, {}).values():
             if not self.checkIfStarted(hostDict):
                 continue
             for host, portDict in hostDict.items():
@@ -298,6 +298,7 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
         """Defined Topology and Main Services available."""
         # Add main Topology
         out = self._addTopTology()
+        self._addHostQoSService()
         # Add Service for each Switch
         for switchName in self.config.get(self.sitename, "switch"):
             out["hostname"] = switchName
@@ -383,7 +384,7 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
             # Get file creation time
             fileTime = os.path.getmtime(filePath)
             if fileTime < getUTCnow() - 604800:
-                self.logger.info(f"Removing old model file {filePath}")
+                self.logger.info("Removing old model file %s", filePath)
                 os.unlink(filePath)
 
     def startwork(self):
@@ -431,13 +432,13 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
         # ==================================================================================
         # Print used IPs and vlans
         # ==================================================================================
-        self.logger.info(f"Used IPs: {self.usedIPs}")
-        self.logger.info(f"Used vlans: {self.usedVlans}")
+        self.logger.info("Used IPs: %s", self.usedIPs)
+        self.logger.info("Used vlans: %s", self.usedVlans)
         # ==================================================================================
         # Start Policy Service and apply any changes (if any)
         # ==================================================================================
         changesApplied = self.police.startworklookup(self.newGraph, self.usedIPs, self.usedVlans)
-        self.logger.info(f"Changes there recorded in db: {changesApplied}")
+        self.logger.info("Changes there recorded in db: %s", changesApplied)
         self.activeDeltas = getActiveDeltas(self)
         self.addDeltaInfo()
 
@@ -486,7 +487,7 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
             self.dbI.insert("models", [lastKnownModel])
             speedup = True
 
-        self.logger.debug(f"Last Known Model: {str(lastKnownModel['fileloc'])}")
+        self.logger.debug("Last Known Model: %s", str(lastKnownModel["fileloc"]))
 
         # Start Provisioning Service and apply any config changes.
         self.logger.info("Start Provisioning Service")

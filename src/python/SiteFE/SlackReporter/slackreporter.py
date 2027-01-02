@@ -10,13 +10,14 @@ Date: 2026/12/22
 
 import json
 import os
+import re
 import sys
 import time
 from urllib.parse import urlparse
 
 import httpx
+from SiteFE.Intents.network import ITEM, SITE_SCOPE
 from SiteFE.SenseOMonitor.senseomonitor import (
-    CONN_RE,
     ERROR,
     NOT_FOUND,
     NOT_VISIBLE,
@@ -60,12 +61,17 @@ TEXT_LIMIT = 2900
 SUMMARY_STATES = ("OK", "WARNING", "FAILED")
 HEADLINES = {
     "SUCCESS": "Provisioned",
+    "CHANGED": "Changed",
     "FAILED": "Provisioning failed",
     "RELEASED": "Released",
     "RELEASE FAILED": "Release failed",
-    "TIMEOUT": f"No final state {SLACK_REPORT_TIMEOUT // 60} min after commit",
+    "TIMEOUT": f"No final state {SLACK_REPORT_TIMEOUT // 60} min after commit or scheduled start",
     "UNKNOWN": "Delta no longer in SiteRM",
 }
+# SENSE-O tags the URIs of a delta with conn+<instance uuid>, the Intent API with conn+local+<intent uid>.
+ID_RE = re.compile(r"conn\+(local\+)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.IGNORECASE)
+LOCAL = "local+"
+KINDS = {"sense": "SENSE instance", "hostqos": "Host QoS", "path": "Local path"}
 
 
 def _env(name):
@@ -109,9 +115,19 @@ def notifyStateChange(dbI, newState, delta, logger):
         logger.exception("Could not queue the Slack report for delta %s", delta.get("uid"))
 
 
+def _ids(text):
+    """Return the SENSE instance UUIDs and local+<intent uid> ids found in text."""
+    return {(LOCAL if match[1] else "") + match[2].lower() for match in ID_RE.finditer(str(text))}
+
+
+def activeIds(output):
+    """Return the instance and local intent ids found in the active deltas."""
+    return {uid for section in output.values() if isinstance(section, dict) for key in section for uid in _ids(key)}
+
+
 def _deltaText(value):
     """Return one part of a delta as text; it may be stored base64 encoded."""
-    if not value or CONN_RE.search(value):
+    if not value or ID_RE.search(value):
         return value or ""
     try:
         return decodebase64(value).decode("utf-8", "replace")
@@ -120,20 +136,51 @@ def _deltaText(value):
 
 
 def deltaInstances(content):
-    """Return (added, reduced): sorted instance UUIDs in the addition and in the reduction of a delta."""
-    found = []
-    for key in ("addition", "reduction"):
-        found.append(sorted({uuid.lower() for uuid in CONN_RE.findall(_deltaText(content.get(key)))}))
-    return found[0], found[1]
+    """Return (added, reduced): sorted instance UUIDs and local+<intent uid> ids in the addition and in the reduction of a delta."""
+    return sorted(_ids(_deltaText(content.get("addition")))), sorted(_ids(_deltaText(content.get("reduction"))))
+
+
+def _prefixes(item):
+    """Return the *-prefix-list values of a parsed host QoS class."""
+    prefixes = []
+    for key, addr in item.get("hasNetworkAddress", {}).items():
+        value = addr.get("value") if isinstance(addr, dict) else None
+        if key.endswith("-prefix-list") and value:
+            prefixes += value if isinstance(value, list) else [value]
+    return prefixes
+
+
+def _qosPorts(output, uuid):
+    """Return one entry per host NIC that carries a host QoS class of one instance or intent; a class no host reported on yet has no state."""
+    ports = []
+    for uri, scopes in output.get("hostqos", {}).items():
+        if uuid not in _ids(uri) or not isinstance(scopes, dict):
+            continue
+        for scope, entry in scopes.items():
+            item = entry.get(ITEM) if isinstance(entry, dict) else None
+            if scope == "_params" or not isinstance(item, dict):
+                continue
+            svc = item.get("hasService", {})
+            base = {"class": item.get("name", ""), "vlan": "", "ips": _prefixes(item)}
+            base["bw"] = f"commit {svc.get('reservableCapacity', '?')} max {svc.get('maximumCapacity', svc.get('reservableCapacity', '?'))} {svc.get('unit', '')}".strip()
+            params = item.get("_params", {})
+            states = params.get("hoststates") or {}
+            own = [{**base, "host": host, "port": nic, "status": state} for host, nics in sorted(states.items()) for nic, state in sorted((nics if isinstance(nics, dict) else {}).items())]
+            if not own:
+                own.append({**base, "host": "every host with the range" if scope == SITE_SCOPE else scope, "port": "", "status": ""})
+            # PolicyService rolls up every NIC that carries the class; activating with all reports activated means a NIC never reported.
+            elif params.get("networkstatus") == "activating" and all(port["status"] == "activated" for port in own):
+                own.append({**base, "host": "hosts that did not report yet", "port": "", "status": ""})
+            ports += own
+    return ports
 
 
 def endpoints(output, uuid):
-    """Return the ports SiteRM provisions for one instance, from the active deltas (vsw and rst)."""
-    ports = []
+    """Return the ports SiteRM provisions for one instance or local intent, from the active deltas (vsw, rst and hostqos)."""
+    ports = _qosPorts(output, uuid)
     for section in ("vsw", "rst"):
         for conn, hosts in output.get(section, {}).items():
-            match = CONN_RE.search(str(conn))
-            if not match or match[1].lower() != uuid or not isinstance(hosts, dict):
+            if uuid not in _ids(conn) or not isinstance(hosts, dict):
                 continue
             for host, hostports in hosts.items():
                 if host == "_params" or not isinstance(hostports, dict):
@@ -165,6 +212,18 @@ def _errorText(value):
     return " ".join(json.dumps(value, default=str).split()) if isinstance(value, (dict, list)) else str(value or "")
 
 
+def startTime(output, uuids):
+    """Return the earliest lifetime start of the active entries of uuids, 0 when none has one."""
+    starts = []
+    for section in output.values():
+        for key, entry in section.items() if isinstance(section, dict) else []:
+            if isinstance(entry, dict) and set(uuids) & _ids(key):
+                start = entry.get("_params", {}).get("existsDuring", {}).get("start")
+                if isinstance(start, int):
+                    starts.append(start)
+    return min(starts, default=0)
+
+
 def deltaOutcome(delta, output, now, commitdate):  # pylint: disable=too-many-return-statements
     """Return (outcome, ports, error) of a committed delta; outcome is '' while provisioning still runs."""
     if not delta:
@@ -181,10 +240,12 @@ def deltaOutcome(delta, output, now, commitdate):  # pylint: disable=too-many-re
                 return "FAILED", ports, "; ".join(errors)
             # Every port must report: a port without a state is a host or switch that has not applied it yet.
             if states and all(state == "activated" for state in states):
-                return "SUCCESS", ports, ""
-        elif not set(reduced) & set(activeInstances(output)):
+                # An in-place change (PATCH) reduces and adds the same instance or intent in one delta.
+                return ("CHANGED" if set(added) & set(reduced) else "SUCCESS"), ports, ""
+        elif not set(reduced) & activeIds(output):
             return "RELEASED", [], ""
-    if now - commitdate >= SLACK_REPORT_TIMEOUT:
+    # Agents get a scheduled class or path only at its start.
+    if now - max(commitdate, startTime(output, added)) >= SLACK_REPORT_TIMEOUT:
         return "TIMEOUT", ports, f"Delta state {delta['state']}; ports without a final state are listed below."
     return "", ports, ""
 
@@ -204,6 +265,29 @@ def requester(dbI, deltaid):
     who = f"{name} <{email}>" if name and email else name or email or row.get("username", "")
     org = info.get("sense-request-organization", "")
     return f"{who}, {org}" if org else who
+
+
+def localIntent(dbI, ids):
+    """Return uid, kind, alias, host and schedule of the first local intent in ids from the intents table; {} when ids has none."""
+    uid = next((item[len(LOCAL) :] for item in ids if item.startswith(LOCAL)), "")
+    if not uid:
+        return {}
+    rows = dbI.get("intents", search=[["uid", uid]], limit=1)
+    if not rows:
+        return {"uid": uid, "kind": ""}
+    try:
+        body, resolved = json.loads(rows[0]["body"]), json.loads(rows[0]["resolved"])
+    except (TypeError, ValueError):
+        body, resolved = {}, {}
+    schedule = resolved.get("schedule") if isinstance(resolved.get("schedule"), dict) else {}
+    return {
+        "uid": uid,
+        "kind": "hostqos" if body.get("kind") == "hostqos" else "path",
+        "alias": rows[0].get("alias") or body.get("alias") or "",
+        "host": resolved.get("host") or "",
+        "start": schedule.get("start") or "",
+        "end": schedule.get("end") or "",
+    }
 
 
 def senseoFinal(info):
@@ -266,11 +350,28 @@ def _message(headline, sections):
 
 
 def _portLine(port):
-    """Return one SiteRM port of an instance as a message line."""
+    """Return one SiteRM port (or host QoS class on a NIC) of an instance as a message line."""
     parts = [f"VLAN {port['vlan']}"] if port["vlan"] != "" else []
     parts += port["ips"] + ([port["bw"]] if port["bw"] else [])
     details = f" ({_esc(', '.join(str(part) for part in parts))})" if parts else ""
-    return f"`{_esc(port['host'])}` `{_esc(port['port'])}`{details}: {_esc(port['status'] or 'no state reported')}"
+    where = " ".join(f"`{_esc(port[key])}`" for key in ("host", "port") if port[key])
+    label = f"class {_esc(port['class'])} on " if port.get("class") else ""
+    return f"{label}{where}{details}: {_esc(port['status'] or 'no state reported')}"
+
+
+def _duration(seconds):
+    """Return seconds as 'N s' under a minute, else 'N min'."""
+    seconds = max(0, seconds)
+    return f"{seconds} s" if seconds < 60 else f"{seconds // 60} min"
+
+
+def _kind(content):
+    """Return the KINDS key of a report: hostqos, path, sense, or '' when the delta carries no known id."""
+    intent = content.get("intent") or {}
+    if intent:
+        # A deleted intents row leaves only the uid; the ports still show host QoS classes.
+        return intent.get("kind") or ("hostqos" if any(port.get("class") for port in content.get("ports", [])) else "path")
+    return "sense" if content.get("instances") else ""
 
 
 def _value(item, key):
@@ -296,33 +397,44 @@ def _hops(manifest):
     return lines
 
 
+def _intentFacts(intent, kind):
+    """Return the detail lines of a local intent: uid and alias, host QoS scope, schedule."""
+    # Slack auto-links a bare URL alias; in a code span it stays text.
+    alias = _esc(intent.get("alias") or "").replace("`", "'")
+    facts = [f"*Local intent:* `{_esc(intent['uid'])}`" + (f" (`{alias}`)" if alias else "")]
+    if kind == "hostqos":
+        facts.append(f"*Scope:* {'host ' + _esc(intent['host']) if intent.get('host') else 'every host that carries the ranges'}")
+    if intent.get("start"):
+        facts.append(f"*Schedule:* {_esc(intent['start'])} to {_esc(intent.get('end') or 'no end')}")
+    return facts
+
+
 def deltaMessage(sitename, deltaid, commitdate, content):
     """Return the Slack payload for the outcome of one committed delta."""
-    outcome = content["outcome"]
     senseo = content.get("senseo") or {}
     info = senseo.get("instance") or {}
-    headline = f"SiteRM {sitename}: {HEADLINES[outcome]}"
+    kind, intent = _kind(content), content.get("intent") or {}
+    headline = f"SiteRM {sitename}{' ' + KINDS[kind] if kind else ''}: {HEADLINES[content['outcome']]}"
     instances = ", ".join(content.get("instances", [])) or "unknown"
-    facts = [
-        f"*Instance:* `{instances}`" + (f" ({_esc(info['alias'])})" if info.get("alias") else ""),
+    facts = _intentFacts(intent, kind) if intent else [f"*Instance:* `{instances}`" + (f" ({_esc(info['alias'])})" if info.get("alias") else "")]
+    facts += [
         f"*Delta:* `{_esc(deltaid)}`",
         f"*Requested by:* {_esc(content.get('requester') or 'unknown')}",
-        f"*Committed:* {_time(commitdate)}, final state after {max(0, content['finaldate'] - commitdate) // 60} min",
+        f"*Committed:* {_time(commitdate)}, final state after {_duration(content['finaldate'] - commitdate)}",
     ]
     if senseo.get("status"):
-        owner = f", owner {_esc(info['owner'])}" if info.get("owner") else ""
-        facts.append(f"*SENSE-O {_esc(senseo['orchestrator'])}:* {_esc(senseo['status'])}{owner}")
+        facts.append(f"*SENSE-O {_esc(senseo['orchestrator'])}:* {_esc(senseo['status'])}" + (f", owner {_esc(info['owner'])}" if info.get("owner") else ""))
     hops = _hops(senseo.get("manifest"))
     request = [f"```{_esc(json.dumps(info['request'], sort_keys=True)[:1500])}```"] if info.get("request") else []
     sections = [
         ("Details", facts),
         ("Error", [f"```{_esc(content['error'][:2000])}```"] if content.get("error") else []),
-        ("SiteRM ports", [_portLine(port) for port in content.get("ports", [])]),
+        ("Host QoS classes" if kind == "hostqos" else "SiteRM ports", [_portLine(port) for port in content.get("ports", [])]),
         (f"Path from SENSE-O manifest, {len(hops)} ports", hops),
         ("Request", request),
     ]
     payload = _message(headline, sections)
-    payload["text"] = f"{headline}: instance {instances}"
+    payload["text"] = f"{headline}: intent {intent['uid']}" if intent else f"{headline}: instance {instances}"
     return payload
 
 
@@ -505,9 +617,17 @@ class SlackReporter(Warnings):
             if not outcome:
                 return
             added, reduced = deltaInstances(evaldict(delta["content"])) if delta else ([], [])
-            content.update(outcome=outcome, ports=ports, error=error, instances=added or reduced, finaldate=now, requester=requester(self.dbI, row["reportkey"]))
-        # Only the first instance is looked up at SENSE-O; a SENSE-O delta normally carries one.
-        uuid = next(iter(content["instances"]), None)
+            content.update(
+                outcome=outcome,
+                ports=ports,
+                error=error,
+                instances=added or reduced,
+                intent=localIntent(self.dbI, added or reduced),
+                finaldate=now,
+                requester=requester(self.dbI, row["reportkey"]),
+            )
+        # Only the first SENSE instance is looked up at SENSE-O; a SENSE-O delta normally carries one. Local intents are not known there.
+        uuid = next((item for item in content["instances"] if not item.startswith(LOCAL)), None)
         if uuid and logins and not senseoFinal(content.get("senseo")):
             if now < self.deadline:
                 content["senseo"] = senseoInstance(self.dbI, http, logins, uuid, self.logger) or content.get("senseo", {})

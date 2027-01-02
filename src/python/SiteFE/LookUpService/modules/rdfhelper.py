@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # pylint: disable=line-too-long
 """
     RDF Helper, prefixes, add to model.
@@ -15,7 +14,7 @@ import json
 from rdflib import Literal, URIRef
 from rdflib.namespace import XSD
 from SiteFE import __version__
-from SiteRMLibs.CustomExceptions import NoOptionError, NoSectionError
+from SiteRMLibs.CustomExceptions import NoOptionError, NoSectionError, ValidityFailure
 from SiteRMLibs.ipaddr import (
     makeUrl,
     normalizedip,
@@ -218,7 +217,7 @@ class RDFHelper:
         else:
             labeluri = f"{newuri}:{key}+{subkey}"
             reptype = key
-        if "labeluri" in kwargs and kwargs["labeluri"]:
+        if kwargs.get("labeluri"):
             labeluri = kwargs["labeluri"]
         val = generateVal(self, val, key, False)
         self.addToGraph(["site", newuri], ["mrs", "hasNetworkAddress"], ["site", labeluri])
@@ -294,7 +293,7 @@ class RDFHelper:
                 )
             )
         else:
-            raise Exception("Failing to add object to graph due to mismatch")
+            raise ValidityFailure("Failing to add object to graph due to mismatch")
         self.addTriples(triples)
 
     def defineMRMLPrefixes(self):
@@ -344,13 +343,13 @@ class RDFHelper:
         """Add Frontend Metadata to Model"""
         metaService = self._addMetadataService()
         # Add hasNetworkAddress and hasNetworkAttribute
-        if "webdomain" in kwargs and kwargs["webdomain"]:
+        if kwargs.get("webdomain"):
             self._addNetworkAddress(
                 metaService,
                 ["webdomain", "metadata:webdomain"],
                 makeUrl(kwargs["webdomain"]),
             )
-            if "sitename" in kwargs and kwargs["sitename"]:
+            if kwargs.get("sitename"):
                 self._addHasNetworkAttribute(metaService, "sitename", "/sitename", kwargs["sitename"])
                 nodeExporter = makeUrl(
                     kwargs["webdomain"],
@@ -425,7 +424,7 @@ class RDFHelper:
                 self.genUriRef("nml", "BidirectionalPort"),
             ),
         ]
-        if "parent" in kwargs and kwargs["parent"]:
+        if kwargs.get("parent"):
             triples.append(
                 (
                     self.genUriRef("site", f":{kwargs['hostname']}:{kwargs['parent']}"),
@@ -605,7 +604,7 @@ class RDFHelper:
         )
 
     def _addBandwidthServiceParams(self, **kwargs):
-        """Add Bandwitdh Service Parameters to Model"""
+        """Add Bandwidth Service Parameters to Model"""
         bws = self._addBandwidthService(**kwargs)
         for item in [
             ["unit", "unit", "mbps"],
@@ -653,6 +652,14 @@ class RDFHelper:
             self._addNetworkAddress(rst, "private_asn", str(kwargs["private_asn"]))
         return rst
 
+    def _addHostQoSService(self, hostname=None):
+        """Add the site (hostname None) or host hostqos service and return its URI"""
+        svc = f":{hostname}:service+hostqos" if hostname else ":service+hostqos"
+        self.addToGraph(["site", f":{hostname}"] if hostname else ["site"], ["nml", "hasService"], ["site", svc])
+        self.addToGraph(["site", svc], ["rdf", "type"], ["nml", "Service"])
+        self.addToGraph(["site", svc], ["mrs", "type"], ["hostqos"])
+        return svc
+
     def _addL3BGPMP(self, **kwargs):
         """Add L3 VPN Definition to Model"""
         # Service Definition for L3
@@ -664,14 +671,7 @@ class RDFHelper:
         except (NoSectionError, NoOptionError):
             bgpmp = False
         if bgpmp:
-            self._addServiceDefinition(
-                **{
-                    "uri": uri,
-                    "hostname": kwargs["hostname"],
-                    "sdkey": "l3bgpmp",
-                    "sdtype": "l3bgpmp",
-                }
-            )
+            self._addServiceDefinition(uri=uri, hostname=kwargs["hostname"], sdkey="l3bgpmp", sdtype="l3bgpmp")
             return f":{kwargs['hostname']}:sd:l3bgpmp"
         return ""
 
@@ -683,7 +683,7 @@ class RDFHelper:
         self._addL3BGPMP(**kwargs)
         if kwargs.get("rt-table"):
             routingtable = f"{uri}:rt-table+{kwargs.get('rt-table')}"
-        elif "rtableuri" in kwargs and kwargs["rtableuri"]:
+        elif kwargs.get("rtableuri"):
             routingtable = kwargs["rtableuri"]
         else:
             return ""
@@ -709,7 +709,7 @@ class RDFHelper:
         if not ruri:
             return ""
         routeuri = ""
-        if "routeuri" in kwargs and kwargs["routeuri"]:
+        if kwargs.get("routeuri"):
             routeuri = kwargs["routeuri"]
         elif kwargs.get("routename", False):
             routeuri = f"{ruri}:route+{kwargs['routename']}"
@@ -849,7 +849,7 @@ class RDFHelper:
         for iptype in strtolist(iptypes, ","):
             if iptype not in ["ipv4", "ipv6"]:
                 continue
-            self._addRoutingService(**{"hostname": kwargs["hostname"], "rstname": f"rst-{iptype}"})
+            self._addRoutingService(hostname=kwargs["hostname"], rstname=f"rst-{iptype}")
             self.addTriples(
                 [
                     (
@@ -863,7 +863,7 @@ class RDFHelper:
 
     def __getVlanURI(self, porturi, **kwargs):
         """Get Vlan URI"""
-        if "uri" in kwargs and kwargs["uri"]:
+        if kwargs.get("uri"):
             return kwargs["uri"]
         sysPort = self.switch.getSystemValidPortName(kwargs["portName"])
         vlanuri = self.URIs.get("vlans", {}).get(kwargs["hostname"], {}).get(sysPort, {}).get(int(kwargs["vlan"]), "")
@@ -873,8 +873,8 @@ class RDFHelper:
 
     def _addSwitchingVlanLabel(self, **kwargs):
         """Add vlan into switching service"""
-        # This is simplification for SENSE-O to know that vlan is global and cant be reused
-        # by ohter ports.
+        # This is simplification for SENSE-O to know that vlan is global and cannot be reused
+        # by other ports.
         try:
             vsw = self.config.get(kwargs["hostname"], "vsw")
             globalvlan = self.config.get(kwargs["hostname"], "globalvlan", f"{vsw}_globalvlan")
@@ -990,7 +990,7 @@ class RDFHelper:
         self.setToGraph(["site", f"{uri}:{name}"], ["mrs", "value"], [value])
 
     # ==========================================================
-    # These are very general model add ons
+    # These are very general model add-ons
     # ==========================================================
     def _nmlLiteral(self, uri, nmlkey, value, datatype=None):
         """Add NML Literal to Model"""

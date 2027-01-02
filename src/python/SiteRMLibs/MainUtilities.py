@@ -224,12 +224,18 @@ def getTimeRotLogger(**kwargs):
     logFile = kwargs.get("logFile", "") + kwargs.get("logOutName", "api.log")
     logger = logging.getLogger(kwargs.get("service", __name__))
     if not handler:
-        createDirs(logFile)
-        handler = logging.handlers.TimedRotatingFileHandler(
-            logFile,
-            when=kwargs.get("rotateTime", "midnight"),
-            backupCount=kwargs.get("backupCount", 5),
-        )
+        try:
+            createDirs(logFile)
+            handler = logging.handlers.TimedRotatingFileHandler(
+                logFile,
+                when=kwargs.get("rotateTime", "midnight"),
+                backupCount=kwargs.get("backupCount", 5),
+            )
+        except OSError as ex:
+            # Services running as different users share log dirs (e.g. the FE API as apache, daemons as root);
+            # a log file this process cannot open must not fail the caller.
+            print(f"Cannot open log file {logFile}: {ex}. Logging {kwargs.get('service', __name__)} to the console.")
+            return getStreamLogger(**kwargs)
         formatter = logging.Formatter(
             "%(asctime)s.%(msecs)03d - %(name)s - %(levelname)s - %(message)s",
             datefmt="%a, %d %b %Y %H:%M:%S",

@@ -1,0 +1,32 @@
+# Host QoS addition delta, host scope (MRML, Turtle).
+# Same as the site scope delta, but the classes hang off <site>:<host>:service+hostqos, so only that host
+# applies them, on whichever of its NICs carries each prefix. No interface is named in the request.
+# Generated from SiteFE.Intents.delta.buildHostQoSDelta.
+
+@prefix mrs: <http://schemas.ogf.org/mrs/2013/12/topology#> .
+@prefix nml: <http://schemas.ogf.org/nml/2013/03/base#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:ogf:network:example.org:2026:dtn1:service+hostqos> nml:hasService <urn:ogf:network:example.org:2026:dtn1:service+hostqos:conn+local+8b2e4d10-6f3a-4e9c-b1d2-7a5c3e9f0b11:qos+ns-a> .
+
+<urn:ogf:network:example.org:2026:dtn1:service+hostqos:conn+local+8b2e4d10-6f3a-4e9c-b1d2-7a5c3e9f0b11:qos+ns-a> a mrs:BandwidthService ;
+    mrs:availableCapacity "10000"^^xsd:long ;
+    mrs:granularity "100" ;
+    mrs:hasNetworkAddress <urn:ogf:network:example.org:2026:dtn1:service+hostqos:conn+local+8b2e4d10-6f3a-4e9c-b1d2-7a5c3e9f0b11:qos+ns-a:ipv6-prefix-list> ;
+    mrs:maximumCapacity "40000"^^xsd:long ;
+    mrs:priority "0" ;
+    mrs:reservableCapacity "10000"^^xsd:long ;
+    mrs:tag "local+8b2e4d10-6f3a-4e9c-b1d2-7a5c3e9f0b11" ;
+    mrs:type "softCapped" ;
+    mrs:unit "mbps" ;
+    nml:existsDuring <urn:ogf:network:example.org:2026:dtn1:service+hostqos:conn+local+8b2e4d10-6f3a-4e9c-b1d2-7a5c3e9f0b11:qos+ns-a:lifetime> ;
+    nml:name "ns-a" .
+
+<urn:ogf:network:example.org:2026:dtn1:service+hostqos:conn+local+8b2e4d10-6f3a-4e9c-b1d2-7a5c3e9f0b11:qos+ns-a:ipv6-prefix-list> a mrs:NetworkAddress ;
+    mrs:type "ipv6-prefix-list" ;
+    mrs:value "2001:db8:20:1::/64" .
+
+<urn:ogf:network:example.org:2026:dtn1:service+hostqos:conn+local+8b2e4d10-6f3a-4e9c-b1d2-7a5c3e9f0b11:qos+ns-a:lifetime> a nml:Lifetime ;
+    nml:end "2038-01-19T03:14:07.000+0000" ;
+    nml:start "2026-12-23T04:26:40.000+0000" .
+

@@ -1,0 +1,56 @@
+# Host QoS addition delta, site scope (MRML, Turtle).
+# The request ends on the site hostqos service: every live host with QoS enabled that carries a prefix
+# gets a share of commit and max by NIC speed. Commit = mrs:reservableCapacity, max = mrs:maximumCapacity (Mbit/s).
+# softCapped when commit < max, guaranteedCapped when commit == max. One BandwidthService per class.
+# A local intent uses the tag local+<intent id>; SENSE-O uses its own connection id and tag.
+# DELETE sends the same triples as a reduction. Generated from SiteFE.Intents.delta.buildHostQoSDelta.
+
+@prefix mrs: <http://schemas.ogf.org/mrs/2013/12/topology#> .
+@prefix nml: <http://schemas.ogf.org/nml/2013/03/base#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<urn:ogf:network:example.org:2026:service+hostqos> nml:hasService <urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas>,
+        <urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+cms> .
+
+<urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas> a mrs:BandwidthService ;
+    mrs:availableCapacity "32000"^^xsd:long ;
+    mrs:granularity "100" ;
+    mrs:hasNetworkAddress <urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas:ipv6-prefix-list> ;
+    mrs:maximumCapacity "100000"^^xsd:long ;
+    mrs:priority "0" ;
+    mrs:reservableCapacity "32000"^^xsd:long ;
+    mrs:tag "local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90" ;
+    mrs:type "softCapped" ;
+    mrs:unit "mbps" ;
+    nml:existsDuring <urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas:lifetime> ;
+    nml:name "atlas" .
+
+<urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas:ipv6-prefix-list> a mrs:NetworkAddress ;
+    mrs:type "ipv6-prefix-list" ;
+    mrs:value "2001:db8:20:1::/64" .
+
+<urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+atlas:lifetime> a nml:Lifetime ;
+    nml:end "2027-06-30T00:00:00.000+0000" ;
+    nml:start "2027-01-15T08:00:00.000+0000" .
+
+<urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+cms> a mrs:BandwidthService ;
+    mrs:availableCapacity "20000"^^xsd:long ;
+    mrs:granularity "100" ;
+    mrs:hasNetworkAddress <urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+cms:ipv6-prefix-list> ;
+    mrs:maximumCapacity "20000"^^xsd:long ;
+    mrs:priority "0" ;
+    mrs:reservableCapacity "20000"^^xsd:long ;
+    mrs:tag "local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90" ;
+    mrs:type "guaranteedCapped" ;
+    mrs:unit "mbps" ;
+    nml:existsDuring <urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+cms:lifetime> ;
+    nml:name "cms" .
+
+<urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+cms:ipv6-prefix-list> a mrs:NetworkAddress ;
+    mrs:type "ipv6-prefix-list" ;
+    mrs:value "2001:db8:10:1::/64,2001:db8:10:2::/64" .
+
+<urn:ogf:network:example.org:2026:service+hostqos:conn+local+3f1c2a7e-0b5d-4c1e-9a7f-2d6e8b4c1a90:qos+cms:lifetime> a nml:Lifetime ;
+    nml:end "2027-06-30T00:00:00.000+0000" ;
+    nml:start "2027-01-15T08:00:00.000+0000" .
+

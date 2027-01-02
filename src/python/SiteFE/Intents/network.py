@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Path builder network view: site state, port facts, reservations, link graph and RFC 8345 export."""
 
 import ipaddress
@@ -9,11 +8,15 @@ from typing import Any
 
 from SiteRMLibs.ArchifyTopology import portKey
 from SiteRMLibs.BWService import BWService
+from SiteRMLibs.DefaultParams import SERVICE_DOWN_TIMEOUT
 from SiteRMLibs.ipaddr import replaceSpecialSymbols
 
 NO_END = 2147483647
 BW_CLASSES = ("guaranteedCapped", "softCapped", "bestEffort")
 CONN_KEYS = ("vsw", "singleport", "kube")
+# activeDeltas output["hostqos"][<class uri>] = {"_params": {...}, <scope>: {ITEM: {...}}}; scope is SITE_SCOPE or a hostname.
+SITE_SCOPE = "site"
+ITEM = "qos"
 DEFAULT_MAX_POLICY_RATE = 268000
 SWITCH_GRANULARITY = 100
 MAX_VLAN = 4094
@@ -343,7 +346,7 @@ def vlanHolder(state: SiteState, node: str, vlan: int, start: int, end: int) -> 
 
 
 def usedBandwidth(state: SiteState, node: str, port: str, start: int, end: int) -> int:
-    """Return Mbit/s reserved on a port by connections overlapping start..end."""
+    """Return Mbit/s reserved on a port by connections and host QoS classes overlapping start..end."""
     total, name = 0, replaceSpecialSymbols(port)
     for _connid, entry in connections(state):
         if not _overlaps(entry, start, end):
@@ -356,7 +359,177 @@ def usedBandwidth(state: SiteState, node: str, port: str, start: int, end: int) 
                 total += BWService.convertToRate(svc)[0]
             except Exception:  # noqa: BLE001, S112  pylint: disable=broad-exception-caught
                 continue  # malformed reservation data must not break the export
-    return total
+    return total + hostQoSUsed(state, start, end).get((node, port), 0)
+
+
+def hostsState(hosts: dict, active: dict, now: int) -> SiteState:
+    """Return a SiteState with only hosts and the active config: enough for placement, shares and host QoS checks."""
+    return SiteState("", {}, {}, hosts, {}, active, now)
+
+
+def _net(value) -> ipaddress.IPv4Network | ipaddress.IPv6Network | None:
+    """Return value as a network, or None when it is not one (all site inputs are untrusted)."""
+    try:
+        return ipaddress.ip_network(str(value).strip(), strict=False)
+    except ValueError:
+        return None
+
+
+def _overlap(net, other) -> bool:
+    """Return True when two networks of the same family overlap."""
+    return net.version == other.version and net.overlaps(other)
+
+
+def qosHosts(state: SiteState, scopeHost: str | None = None) -> list[str]:
+    """Return live hosts that apply QoS, only scopeHost when given."""
+    out = []
+    for name, host in state.hosts.items():
+        if scopeHost and name != scopeHost:
+            continue
+        try:
+            fresh = int(_dict(host).get("updatedate") or 0) + SERVICE_DOWN_TIMEOUT >= state.now
+        except (TypeError, ValueError):
+            fresh = False
+        if fresh and qosEnforced(state, name, ""):
+            out.append(name)
+    return sorted(out)
+
+
+def _rangeEntries(entries: Any) -> list[tuple[str, Any, str]]:
+    """Return (master_intf, network, device) of a qos.interfaces-shaped mapping; ranges may be a string or a list, bad entries are skipped."""
+    out = []
+    for device, params in _dict(entries).items():
+        master = _dict(params).get("master_intf")
+        for key in ("ipv6_range", "ipv4_range"):
+            ranges = _dict(params).get(key)
+            for val in ranges if isinstance(ranges, list) else [ranges]:
+                if master and val and (net := _net(val)):
+                    out.append((str(master), net, str(device)))
+    return out
+
+
+def _carried(state: SiteState, host: str) -> list[tuple[str, Any, str]]:
+    """Return (interface, network, device) of the qos.hostqos_interfaces ranges a host declares: charged to master_intf,
+    shaped on the entry's device (the VLAN, bridge or macvlan master the traffic leaves through) (cached)."""
+    cache = state.cache.setdefault("hostqosCarried", {})
+    if host not in cache:
+        info = _dict(_dict(state.hosts.get(host)).get("hostinfo"))
+        # Only declared ranges count: NIC addresses miss pod and namespace addresses, and qos.interfaces belongs to SENSE L3.
+        qos = _dict(_dict(_dict(info.get("Summary")).get("config")).get("qos"))
+        out, sense = [], [net for _intf, net, _device in _rangeEntries(qos.get("interfaces"))]
+        for master, net, device in _rangeEntries(qos.get("hostqos_interfaces")):
+            # A range SENSE controls is never shaped by Host QoS, even when the config lists it in both.
+            if not any(_overlap(net, other) for other in sense):
+                out.append((master, net, device))
+        cache[host] = out
+    return cache[host]
+
+
+def prefixMatches(state: SiteState, host: str, intf: str, prefix: str) -> list[tuple[str, str]]:
+    """Return sorted (device, matched prefix) pairs for a booked prefix on a host NIC; the match is the overlap of the booked and the declared range."""
+    net = _net(prefix)
+    out = set()
+    for cintf, carried, device in _carried(state, host):
+        if cintf == intf and net is not None and _overlap(net, carried):
+            # Two CIDRs that overlap are nested, so the overlap is the longer one.
+            out.add((device, str(net if net.prefixlen >= carried.prefixlen else carried)))
+    return sorted(out)
+
+
+def placePrefix(state: SiteState, hosts: list[str], prefix: str) -> list[tuple[str, str]]:
+    """Return sorted (host, interface) pairs among hosts whose NIC carries prefix and has a known capacity."""
+    net = _net(prefix)
+    if net is None:
+        return []
+    found = set()
+    for host in hosts:
+        for intf, carried, _device in _carried(state, host):
+            if _overlap(net, carried) and capacity(state, host, intf):
+                found.add((host, intf))
+    return sorted(found)
+
+
+def classShares(state: SiteState, cls: dict, scopeHost: str | None) -> dict[tuple[str, str], dict]:
+    """Split a class over the NICs that carry its prefixes, by NIC capacity: {(host, intf): {commit, max, prefixes}} in Mbit/s."""
+    hosts = qosHosts(state, scopeHost)
+    placed = {}
+    for prefix in cls["prefixes"]:
+        for nic in placePrefix(state, hosts, prefix):
+            placed.setdefault(nic, []).append(prefix)
+    total = sum(capacity(state, *nic) for nic in placed)
+    out = {}
+    for nic, prefixes in placed.items():
+        cap = capacity(state, *nic)
+        low, gran = minGranularity(state, *nic)
+        # The Agent skips a class with commit 0, so a NIC minimum of 0 still books 1 Mbit/s.
+        low = max(low, 1)
+        commit = max(low, int(cls["commit_mbps"] * cap / total) // gran * gran)
+        top = min(cap, max(commit, int(cls["max_mbps"] * cap / total) // gran * gran))
+        out[nic] = {"commit": commit, "max": top, "prefixes": prefixes}
+    return out
+
+
+def _rate(svc: dict, key: str) -> int:
+    """Return a BandwidthService value in Mbit/s, 0 when it is missing or malformed."""
+    try:
+        return int(BWService.convertToRate({"reservableCapacity": int(svc.get(key, 0)), "unit": svc.get("unit", "mbps")})[0])
+    except Exception:  # noqa: BLE001  pylint: disable=broad-exception-caught
+        return 0  # malformed reservation data must not break the resolver
+
+
+def _prefixes(item: dict) -> list[str]:
+    """Return the valid prefixes of a parsed class from its hasNetworkAddress *-prefix-list values."""
+    out = []
+    for key, addr in _dict(item.get("hasNetworkAddress")).items():
+        values = _dict(addr).get("value")
+        if str(key).endswith("-prefix-list"):
+            out.extend(str(val) for val in (values if isinstance(values, list) else [values]) if _net(val))
+    return out
+
+
+def activeClasses(state: SiteState, start: int, end: int) -> list[dict]:
+    """Return active host QoS classes overlapping start..end as {uri, name, scope, prefixes, commit_mbps, max_mbps, start, end}."""
+    out = []
+    for uri, entry in _dict(state.active.get("hostqos")).items():
+        for scope, items in _dict(entry).items():
+            item = _dict(_dict(items).get(ITEM))
+            if scope == "_params" or not item:
+                continue
+            lo, hi = connWindow(item if _dict(item.get("_params")).get("existsDuring") else _dict(entry))
+            if lo >= end or hi <= start:
+                continue
+            svc = _dict(item.get("hasService"))
+            commit = _rate(svc, "reservableCapacity")
+            out.append(
+                {
+                    "uri": str(uri),
+                    "name": str(item.get("name") or str(uri).rsplit("+", 1)[-1]),
+                    "scope": scope,
+                    "prefixes": _prefixes(item),
+                    "commit_mbps": commit,
+                    "max_mbps": max(commit, _rate(svc, "maximumCapacity")),
+                    "start": lo,
+                    "end": hi,
+                }
+            )
+    return out
+
+
+def nicShares(state: SiteState, classes: list[dict]) -> dict[tuple[str, str], int]:
+    """Return committed Mbit/s per (host, intf) of active classes (from activeClasses)."""
+    out = {}
+    for cls in classes:
+        for nic, share in classShares(state, cls, None if cls["scope"] == SITE_SCOPE else cls["scope"]).items():
+            out[nic] = out.get(nic, 0) + share["commit"]
+    return out
+
+
+def hostQoSUsed(state: SiteState, start: int, end: int) -> dict[tuple[str, str], int]:
+    """Return committed Mbit/s per (host, intf) of host QoS classes overlapping start..end (cached; clear state.cache after changing state.active)."""
+    cache = state.cache.setdefault("hostqosUsed", {})
+    if (start, end) not in cache:
+        cache[(start, end)] = nicShares(state, activeClasses(state, start, end))
+    return cache[(start, end)]
 
 
 def ipEntries(state: SiteState, start: int, end: int) -> Iterator[tuple[str, Any, str]]:
@@ -420,10 +593,10 @@ def links(state: SiteState) -> list[dict]:
 
 
 def withoutConnection(state: SiteState, connuuid: str) -> SiteState:
-    """Return a copy of state whose active config has no connection of the given path builder id."""
+    """Return a copy of state whose active config has no connection or host QoS class of the given path builder id."""
     token = f"conn+local+{connuuid}"
     active = dict(state.active)
-    for key in CONN_KEYS:
+    for key in (*CONN_KEYS, "hostqos"):
         if isinstance(active.get(key), dict):
             active[key] = {connid: entry for connid, entry in active[key].items() if token not in str(connid)}
     return replace(state, active=active, cache={})

@@ -73,7 +73,7 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
         """Get data from FE."""
         out = self.requestHandler.makeHttpCall("GET", url, useragent="Ruler")
         if out[1] != 200:
-            msg = f"Received a failure getting information from Site Frontend {str(out)}"
+            msg = f"Received a failure getting information from Site Frontend {out!s}"
             self.logger.critical(msg)
             raise FailedGetDataFromFE(msg)
         return evaldict(out[0])
@@ -94,7 +94,7 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
 
     def activeComparison(self, actKey, actCall):
         """Compare active vs file on node config"""
-        self.logger.info(f"Active Comparison for {actKey}")
+        self.logger.info("Active Comparison for %s", actKey)
         if actKey in ["vsw", "kube"]:
             for key, vals in self.activeDeltas.get("output", {}).get(actKey, {}).items():
                 if not isinstance(vals, dict):
@@ -103,7 +103,7 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
                     if not self._started(vals):
                         # This resource has not started yet. Continue.
                         continue
-                    if key in self.activeFromFE.get("output", {}).get(actKey, {}).keys() and self.hostname in self.activeFromFE["output"][actKey][key].keys():
+                    if key in self.activeFromFE.get("output", {}).get(actKey, {}) and self.hostname in self.activeFromFE["output"][actKey][key]:
                         if vals[self.hostname] == self.activeFromFE["output"][actKey][key][self.hostname]:
                             continue
                         actCall.modify(
@@ -124,7 +124,7 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
 
     def activeEnsure(self, actKey, actCall):
         """Ensure all active resources are enabled, configured"""
-        self.logger.info(f"Active Ensure for {actKey}")
+        self.logger.info("Active Ensure for %s", actKey)
         if actKey in ["vsw", "kube"]:
             for key, vals in self.activeFromFE.get("output", {}).get(actKey, {}).items():
                 if not isinstance(vals, dict):
@@ -178,6 +178,7 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
                 qosStop = self.qosStopped()
                 if not qosStop:
                     self.startqos()
+                self.reportQoSStats()
             else:
                 self.logger.info("QoS is not configured to be applied")
             if not self.config.getboolean("agent", "nodscp"):
@@ -185,10 +186,7 @@ class Ruler(DSCP, QOS, OverlapLib, BWService, Timing):
             else:
                 self.logger.info("DSCP is not configured to be applied")
             if qosStop:
-                ex = ServiceWarning(
-                    f"QoS is stopped site wide until {qosStop.get('endtime')} (UTC epoch) "
-                    f"by {qosStop.get('requestedby', 'unknown')}. Reason: {qosStop.get('reason', 'not provided')}"
-                )
+                ex = ServiceWarning(f"QoS is stopped site wide until {qosStop.get('endtime')} (UTC epoch) by {qosStop.get('requestedby', 'unknown')}. Reason: {qosStop.get('reason', 'not provided')}")
                 ex.codes = [CONFIG_MISMATCH]
                 raise ex
         else:

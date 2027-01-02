@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # pylint: disable=line-too-long, too-many-arguments, too-many-positional-arguments, too-many-locals, too-many-return-statements, broad-exception-caught
 """
 Path builder (intents) API Calls
@@ -19,9 +18,10 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
-from SiteFE.Intents.delta import buildDelta
-from SiteFE.Intents.models import NAME_RE, PORT_RE, IntentError, intentSchema, validationProblem
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from SiteFE.Intents.delta import buildDelta, buildHostQoSDelta
+from SiteFE.Intents.hostqos import pinnedHostQoS, resolveHostQoS
+from SiteFE.Intents.models import NAME_RE, PORT_RE, HostQoSClass, HostQoSIntent, IntentError, intentSchema, parseIntent, validationProblem
 from SiteFE.Intents.models import Intent as IntentRequest
 from SiteFE.Intents.network import MAX_VLAN, NO_END, SiteState, networkExport, withoutConnection
 from SiteFE.Intents.resolver import _rfc3339, pinnedIntent, resolveIntent
@@ -54,6 +54,7 @@ from SiteRMLibs.ArchifyTopology import (
     summarizeServiceStates,
 )
 from SiteRMLibs.CustomExceptions import ModelNotFound, WrongInputError
+from SiteRMLibs.DBModels import REGISTRY
 from SiteRMLibs.DefaultParams import IDEMPOTENCY_STALE_TIMEOUT
 from SiteRMLibs.MainUtilities import (
     evaldict,
@@ -62,6 +63,7 @@ from SiteRMLibs.MainUtilities import (
     getstartupconfig,
     getUTCnow,
 )
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 router = APIRouter()
@@ -87,10 +89,21 @@ class SchedulePatch(BaseModel):
 
 
 class IntentPatch(BaseModel):
-    """PATCH body."""
+    """PATCH body: a schedule merge patch, new host QoS classes, or both."""
 
     model_config = ConfigDict(extra="forbid")
-    schedule: SchedulePatch
+    schedule: SchedulePatch | None = None
+    classes: list[HostQoSClass] | None = Field(default=None, min_length=1, max_length=16)
+
+    @model_validator(mode="after")
+    def _checkMembers(self):
+        """At least one member is given and none is null."""
+        if not self.model_fields_set:
+            raise ValueError("give schedule or classes")
+        for name in self.model_fields_set:
+            if getattr(self, name) is None:
+                raise ValueError(f"{name} cannot be null")
+        return self
 
 
 class PreviewHop(BaseModel):
@@ -179,7 +192,7 @@ def _record(row: dict, sitename: str) -> dict:
         "reduction_id": row["reductionid"],
         "connection_ids": json.loads(row["connids"]),
         "archify": f"/api/{sitename}/intents/{row['uid']}/archify",
-        "history": json.loads(row["history"]),
+        "history": _stripInternal(json.loads(row["history"])),
         "created": _rfc3339(row["insertdate"]),
         "updated": _rfc3339(row["updatedate"]),
     }
@@ -196,6 +209,25 @@ def _getRow(dbI, sitename: str, uid: str) -> dict | None:
     return rows[0] if rows else None
 
 
+def _claim(dbI, row: dict) -> bool:
+    """Mark a committed row submitting and bump its version, only if it is unchanged since it was read; the database decides, so this holds across FE workers."""
+    table = REGISTRY["intents"].__table__
+    where = (table.c.uid == row["uid"], table.c.version == row["version"], table.c.state == "committed")
+    stmt = update(table).where(*where).values(state="submitting", version=row["version"] + 1, updatedate=getUTCnow())
+    with dbI.db.engine.begin() as conn:
+        return conn.execute(stmt).rowcount == 1
+
+
+def _changeInProgress() -> IntentError:
+    """Return the 409 for an intent that has a change or delete in flight."""
+    return IntentError(409, "change-in-progress", "Change in progress", "Another change or delete of this intent is in progress. Read it again and retry.")
+
+
+def _changePending(row: dict) -> bool:
+    """Return True while the last class change of a derived row is not active yet; it may still fail and restore the old classes."""
+    return row["state"] in ("committed", "activating") and any(entry.get("delta_id") == row["deltaid"] and "_previous" in entry for entry in json.loads(row["history"]))
+
+
 def _notFound() -> IntentError:
     """Return the intent-not-found error."""
     return IntentError(404, "intent-not-found", "Intent not found", "No intent with this id exists for the site.")
@@ -209,9 +241,48 @@ def _deltaRow(dbI, deltaId: str | None) -> dict | None:
     return delta if isinstance(delta, dict) else None
 
 
+def _isHostQoS(row: dict) -> bool:
+    """Return True when an intent row holds a host QoS request."""
+    return json.loads(row["body"]).get("kind") == "hostqos"
+
+
+def _internal(resolved: dict) -> dict:
+    """Return the _internal part of a resolved path or host QoS document."""
+    return resolved["_internal"] if resolved.get("kind") == "hostqos" else resolved["connections"][0]["_internal"]
+
+
+def _buildAny(state: SiteState, resolved: dict, uid: str) -> tuple[str, list[str]]:
+    """Return (N-Triples, connection ids) of a resolved path or host QoS document."""
+    return buildHostQoSDelta(state, resolved, uid) if resolved.get("kind") == "hostqos" else buildDelta(state, resolved, uid)
+
+
+def _resolveAny(state: SiteState, intent: IntentRequest | HostQoSIntent) -> dict:
+    """Resolve a validated path or host QoS intent."""
+    if isinstance(intent, HostQoSIntent):
+        return resolveHostQoS(state, intent.toResolverDict(state.now))
+    return resolveIntent(state, intent.toResolverDict(state.now))
+
+
+def _undoChange(dbI, row: dict, text: str) -> dict | None:
+    """Restore the row saved by the class change whose delta is row's deltaid and return it; None when the delta was not a class change."""
+    history = json.loads(row["history"])
+    for entry in reversed(history):
+        if entry.get("delta_id") == row["deltaid"] and "_previous" in entry:
+            # The failed delta never reached the model, so the classes before the change are still booked.
+            entry["error"] = text
+            fields = {**entry.pop("_previous"), "error": f"change failed: {text}", "history": json.dumps(history), "version": row["version"] + 1}
+            _persist(dbI, row["uid"], **fields)
+            return {**row, **fields}
+    return None
+
+
 def deriveState(dbI, row: dict, now: int, active: dict | None = None) -> dict:
     """Return the row with its state derived from the delta rows, the schedule and, when given, activeDeltas; stored transitions are written back."""
     state, error = row["state"], row["error"]
+    if state == "submitting" and row["deltaid"] and now - row["updatedate"] > IDEMPOTENCY_STALE_TIMEOUT:
+        # A change or delete whose worker died before it finished; the row still describes the booked delta.
+        state = "committed"
+        _persist(dbI, row["uid"], state=state)
     if state == "deleting":
         delta = _deltaRow(dbI, row["reductionid"])
         # A reduction row removed by DBCleaner was activated long ago.
@@ -223,6 +294,9 @@ def deriveState(dbI, row: dict, now: int, active: dict | None = None) -> dict:
             _persist(dbI, row["uid"], state=state, error=error)
     if state == "committed":
         delta = _deltaRow(dbI, row["deltaid"])
+        if delta is not None and delta["state"] == "failed" and (restored := _undoChange(dbI, row, _deltaError(delta))):
+            row, error = restored, restored["error"]
+            delta = _deltaRow(dbI, row["deltaid"])
         if delta is None:
             state = "activated"
         elif delta["state"] == "failed":
@@ -235,7 +309,8 @@ def deriveState(dbI, row: dict, now: int, active: dict | None = None) -> dict:
     if state in LIVE_STATES and row["endtime"] <= now:
         state = "expired"
     # Not stored: an activeDeltas row that is missing or being rewritten must not fail an intent for good.
-    if state == "activated" and active and "vsw" in active and not any(connid in active["vsw"] for connid in json.loads(row["connids"])):
+    key = "hostqos" if _isHostQoS(row) else "vsw"
+    if state == "activated" and active and key in active and not any(connid in active[key] for connid in json.loads(row["connids"])):
         state, error = "failed", "connection is not in the active configuration"
     return {**row, "state": state, "error": error}
 
@@ -289,14 +364,14 @@ def _notReady(deps) -> JSONResponse | None:
     return _problem(IntentError(503, "not-ready", "Not ready", "API is not in a ready state to accept requests. Retry later."))
 
 
-async def _sendDelta(request: Request, deps, sitename: str, deltaId: str, field: str, ntriples: str) -> None:
-    """Submit a delta to PolicyService and commit it; raise IntentError on timeout or rejection."""
+async def _sendDelta(request: Request, deps, sitename: str, deltaId: str, **content: str) -> None:
+    """Submit a delta (reduction and/or addition N-Triples) to PolicyService and commit it; raise IntentError on timeout or rejection."""
     dbI = deps["dbI"]
     try:
         modelId = depGetModel(dbI, limit=1, orderby=["insertdate", "DESC"])[0]["uid"]
     except ModelNotFound as ex:
         raise IntentError(503, "model-unavailable", "Model unavailable", "No model is available yet. Retry later.") from ex
-    out = await _submitToPolicyService(request, deps, sitename, DeltaItem(id=deltaId, modelId=modelId, **{field: ntriples}))
+    out = await _submitToPolicyService(request, deps, sitename, DeltaItem(id=deltaId, modelId=modelId, **content))
     if out is None:
         raise IntentError(504, "accept-timeout", "Accept timeout", "PolicyService did not answer in time")
     if out.get("State") != "accepted":
@@ -308,6 +383,18 @@ async def _sendDelta(request: Request, deps, sitename: str, deltaId: str, field:
     deps["stateMachine"].stateChangerDelta(dbI, "committed", **delta)
     deps["stateMachine"].modelstatechanger(dbI, "add", **delta)
     _record_delta_action(dbI, deps["user"]["user_info"]["sub"], deltaId, "commit", _extract_sense_headers(request))
+
+
+async def _claimAndSend(request: Request, deps, sitename: str, row: dict, deltaId: str, **content: str) -> None:
+    """Claim the row, then send and commit the delta; the row goes back to committed at its old version when the send fails."""
+    dbI = deps["dbI"]
+    if not _claim(dbI, row):
+        raise _changeInProgress()
+    try:
+        await _sendDelta(request, deps, sitename, deltaId, **content)
+    except BaseException:
+        _persist(dbI, row["uid"], state="committed", version=row["version"])
+        raise
 
 
 # =========================================================
@@ -367,10 +454,10 @@ async def getIntentSchema(
 async def _resolveAndSubmit(request: Request, deps, sitename: str, intent: IntentRequest, uid: str) -> tuple[dict, str, list[str], str]:
     """Resolve the intent, submit and commit its addition delta; return (resolved, delta id, connection ids, ...)."""
     state = loadSiteState(deps, sitename)
-    resolved = await asyncio.to_thread(resolveIntent, state, intent.toResolverDict(state.now))
-    ntriples, connids = buildDelta(state, resolved, uid)
+    resolved = await asyncio.to_thread(_resolveAny, state, intent)
+    ntriples, connids = _buildAny(state, resolved, uid)
     deltaId = str(uuid.uuid4())
-    await _sendDelta(request, deps, sitename, deltaId, "addition", ntriples)
+    await _sendDelta(request, deps, sitename, deltaId, addition=ntriples)
     return resolved, deltaId, connids, ""
 
 
@@ -429,7 +516,7 @@ async def _submitIntent(request: Request, deps, sitename: str, intent: IntentReq
         err = IntentError(500, "internal-error", "Internal error", "The intent could not be processed. See the server log.")
         _persist(dbI, uid, state="failed", error=err.detail, respstatus=500, response=json.dumps(err.problem()))
         return _problem(err)
-    internal = resolved["connections"][0]["_internal"]
+    internal = _internal(resolved)
     _persist(dbI, uid, state="committed", resolved=json.dumps(resolved), deltaid=deltaId, connids=json.dumps(connids), starttime=internal["start"], endtime=internal["end"])
     final = _getRow(dbI, sitename, uid)
     body = _record(final, sitename)
@@ -448,7 +535,9 @@ def _inProgress() -> JSONResponse:
     summary="Submit or dry-run an intent",
     description=(
         "Resolves a path request and, unless `dry_run=true`, books it as a committed delta. A dry run needs read permission and has no side effects; "
-        "a submit needs write permission and returns 202. Send `Idempotency-Key` to retry safely. Errors are RFC 9457 problem documents."
+        "a submit needs write permission and returns 202. A body with `kind: hostqos` books bandwidth classes for IP ranges on the hosts that carry them "
+        "(see $defs.HostQoSIntent in GET /intents/schema) and needs admin permission, also for a dry run. "
+        "Send `Idempotency-Key` to retry safely. Errors are RFC 9457 problem documents."
     ),
     tags=["Intents"],
     openapi_extra=_bodyDoc("application/json", "Intent request, see GET /intents/schema."),
@@ -473,15 +562,17 @@ async def submitIntent(
         checkPermissions(deps["user"], ["write", "admin"])
     try:
         obj = await _readJson(request, "application/json")
-        intent = IntentRequest.model_validate(obj)
+        intent = parseIntent(obj)
     except IntentError as ex:
         return _problem(ex)
     except ValidationError as ex:
         return JSONResponse(status_code=422, content=validationProblem(ex), media_type=PROBLEM_TYPE)
+    if isinstance(intent, HostQoSIntent):
+        checkPermissions(deps["user"], ["admin"])
     if dry_run:
         try:
             state = loadSiteState(deps, sitename)
-            resolved = await asyncio.to_thread(resolveIntent, state, intent.toResolverDict(state.now))
+            resolved = await asyncio.to_thread(_resolveAny, state, intent)
         except IntentError as ex:
             return _problem(ex)
         return _json(request, _stripInternal(resolved))
@@ -622,7 +713,8 @@ async def getIntent(
     row = _getRow(deps["dbI"], sitename, intent_id)
     if row is None:
         return _problem(_notFound())
-    return _json(request, _record(deriveState(deps["dbI"], row, getUTCnow(), loadActiveDeltas(deps)), sitename), headers={"ETag": _etag(row)})
+    row = deriveState(deps["dbI"], row, getUTCnow(), loadActiveDeltas(deps))
+    return _json(request, _record(row, sitename), headers={"ETag": _etag(row)})
 
 
 @router.delete(
@@ -652,21 +744,26 @@ async def deleteIntent(
     row = _getRow(dbI, sitename, intent_id)
     if row is None:
         return _problem(_notFound())
+    if _isHostQoS(row):
+        checkPermissions(deps["user"], ["admin"])
     row = deriveState(dbI, row, getUTCnow())
     if row["state"] in ("deleting", "deleted"):
         return _problem(IntentError(409, "already-deleted", "Already deleted", "The intent is already deleted."))
     if row["state"] == "expired":
         return _problem(IntentError(409, "intent-expired", "Intent expired", "The intent has expired."))
     if row["state"] == "submitting":
-        return _problem(IntentError(409, "intent-not-modifiable", "Intent not modifiable", "The intent is still being submitted."))
+        # A row that already has a delta is claimed by a change or delete; one without is still being submitted.
+        return _problem(_changeInProgress() if row["deltaid"] else IntentError(409, "intent-not-modifiable", "Intent not modifiable", "The intent is still being submitted."))
+    if _changePending(row):
+        return _problem(_changeInProgress())
     changes = {"state": "deleted"}
     if row["state"] != "failed":
         try:
             resolved = json.loads(row["resolved"])
-            resolved["connections"][0]["_internal"].update({"start": row["starttime"], "end": row["endtime"]})
-            ntriples, _ = buildDelta(loadSiteState(deps, sitename), resolved, row["uid"])
+            _internal(resolved).update({"start": row["starttime"], "end": row["endtime"]})
+            ntriples, _ = _buildAny(loadSiteState(deps, sitename), resolved, row["uid"])
             reductionId = str(uuid.uuid4())
-            await _sendDelta(request, deps, sitename, reductionId, "reduction", ntriples)
+            await _claimAndSend(request, deps, sitename, row, reductionId, reduction=ntriples)
         except IntentError as ex:
             return _problem(ex)
         except Exception:
@@ -706,15 +803,85 @@ def _newWindow(row: dict, patch: SchedulePatch, now: int) -> tuple[int, int, str
     return start, end, "/schedule/end" if end != row["endtime"] else "/schedule/start"
 
 
+def _changeSchedule(request: Request, deps, sitename: str, row: dict, patch: SchedulePatch, now: int) -> Response:
+    """Change the start or end of a booked intent (derived row) through instancestartend; re-check bandwidth when the window grows."""
+    dbI = deps["dbI"]
+    if _changePending(row):
+        return _problem(_changeInProgress())
+    try:
+        start, end, pointer = _newWindow(row, patch, now)
+        resolved = json.loads(row["resolved"])
+        if not (start >= row["starttime"] and end <= row["endtime"]):
+            site = withoutConnection(loadSiteState(deps, sitename), row["uid"])
+            try:
+                if resolved.get("kind") == "hostqos":
+                    resolveHostQoS(site, pinnedHostQoS(resolved, start, end))
+                else:
+                    resolveIntent(site, pinnedIntent(resolved, start, end))
+            except IntentError as ex:
+                raise _repoint(ex, pointer) from ex
+    except IntentError as ex:
+        return _problem(ex)
+    dbI.insert("instancestartend", [{"instanceid": connid, "starttimestamp": start, "endtimestamp": end, "insertdate": now} for connid in json.loads(row["connids"])])
+    _internal(resolved).update({"start": start, "end": end})
+    resolved["schedule"] = _schedule(start, end)
+    history = json.loads(row["history"]) + [{"author": deps["user"]["user_info"]["sub"], "time": _rfc3339(now), "old": _schedule(row["starttime"], row["endtime"]), "new": _schedule(start, end)}]
+    _persist(dbI, row["uid"], starttime=start, endtime=end, resolved=json.dumps(resolved), version=row["version"] + 1, history=json.dumps(history))
+    final = _getRow(dbI, sitename, row["uid"])
+    return _json(request, _record(deriveState(dbI, final, now), sitename), headers={"ETag": _etag(final)})
+
+
+async def _changeClasses(request: Request, deps, sitename: str, row: dict, patch: IntentPatch, now: int, dryRun: bool) -> Response:
+    """Re-resolve a host QoS intent with new classes and send one delta that replaces its class triples, so the Agent changes rates without removing the classes."""
+    dbI, body = deps["dbI"], json.loads(row["body"])
+    try:
+        # HostQoSIntent adds the checks across classes: unique names, no overlapping prefixes.
+        newIntent = HostQoSIntent.model_validate({"kind": "hostqos", "host": body.get("host"), "classes": [cls.model_dump(exclude_none=True) for cls in patch.classes]})
+    except ValidationError as ex:
+        return JSONResponse(status_code=422, content=validationProblem(ex), media_type=PROBLEM_TYPE)
+    try:
+        start, end, _ = _newWindow(row, patch.schedule, now) if patch.schedule is not None else (row["starttime"], row["endtime"], "")
+        state = loadSiteState(deps, sitename)
+        old = json.loads(row["resolved"])
+        _internal(old).update({"start": row["starttime"], "end": row["endtime"]})
+        intent = {**pinnedHostQoS(old, start, end), "classes": newIntent.toResolverDict(now)["classes"]}
+        resolved = await asyncio.to_thread(resolveHostQoS, withoutConnection(state, row["uid"]), intent)
+        if dryRun:
+            return _json(request, _stripInternal(resolved))
+        reduction, _ = buildHostQoSDelta(state, old, row["uid"])
+        addition, connids = buildHostQoSDelta(state, resolved, row["uid"])
+        deltaId = str(uuid.uuid4())
+        await _claimAndSend(request, deps, sitename, row, deltaId, reduction=reduction, addition=addition)
+    except IntentError as ex:
+        return _problem(ex)
+    except Exception:
+        log.exception("Intent %s class change failed unexpectedly", row["uid"])
+        return _problem(IntentError(500, "internal-error", "Internal error", "The classes could not be changed. See the server log."))
+    classes = [cls.model_dump(exclude_none=True) for cls in newIntent.classes]
+    change = {"author": deps["user"]["user_info"]["sub"], "time": _rfc3339(now), "old": {"classes": body["classes"]}, "new": {"classes": classes}, "delta_id": deltaId}
+    if (start, end) != (row["starttime"], row["endtime"]):
+        change["old"]["schedule"], change["new"]["schedule"] = _schedule(row["starttime"], row["endtime"]), _schedule(start, end)
+    change["_previous"] = {key: row[key] for key in ("body", "resolved", "deltaid", "connids", "starttime", "endtime")}
+    history = json.loads(row["history"]) + [change]
+    fields = {"body": json.dumps({**body, "classes": classes}), "resolved": json.dumps(resolved), "deltaid": deltaId, "connids": json.dumps(connids)}
+    _persist(dbI, row["uid"], **fields, starttime=start, endtime=end, state="committed", error="", version=row["version"] + 1, history=json.dumps(history))
+    final = _getRow(dbI, sitename, row["uid"])
+    return _json(request, _record(deriveState(dbI, final, now), sitename), headers={"ETag": _etag(final)})
+
+
 @router.patch(
     "/{sitename}/intents/{intent_id}",
-    summary="Change the schedule of an intent",
-    description="Merge patch of `schedule.start` and `schedule.end` (null end means no end). Needs admin permission and `If-Match`.",
+    summary="Change the schedule or host QoS classes of an intent",
+    description=(
+        "Merge patch of `schedule.start` and `schedule.end` (null end means no end) and, for a host QoS intent, `classes` (the full new class list). "
+        "New classes are sent as one delta that replaces the old class triples, so the Agents change rates in place; this needs the intent "
+        "in state scheduled or activated. `dry_run=true` returns the new placement without changing anything. Needs admin permission and `If-Match`."
+    ),
     tags=["Intents"],
-    openapi_extra=_bodyDoc("application/merge-patch+json", 'Body {"schedule": {"start"?: RFC3339, "end"?: RFC3339|null}}.'),
+    openapi_extra=_bodyDoc("application/merge-patch+json", 'Body {"schedule"?: {"start"?: RFC3339, "end"?: RFC3339|null}, "classes"?: [HostQoSClass]}.'),
     responses={
-        200: {"description": "Updated intent record"},
-        **{code: {"description": "Problem document", "content": {PROBLEM_TYPE: {}}} for code in (404, 409, 412, 413, 415, 422, 428)},
+        200: {"description": "Updated intent record, or the dry-run document"},
+        **{code: {"description": "Problem document", "content": {PROBLEM_TYPE: {}}} for code in (404, 409, 412, 413, 415, 422, 428, 504)},
         **DEFAULT_RESPONSES,
     },
 )
@@ -722,11 +889,12 @@ async def patchIntent(
     request: Request,
     sitename: str = Path(..., description="The site name.", examples=[startupConfig.get("SITENAME", "default")]),
     intent_id: str = Path(..., max_length=255, description="The intent id."),
+    dry_run: StrictBool = Query(False, description="Resolve new classes only, without booking anything."),
     ifMatch: str | None = Header(None, alias="If-Match", description="ETag of the intent record."),
     deps=Depends(apiReadDeps),
-    _forbid=Depends(forbidExtraQueryParams()),
+    _forbid=Depends(forbidExtraQueryParams("dry_run")),
 ):
-    """Change the start or end of a booked intent."""
+    """Change the start, end or host QoS classes of a booked intent."""
     checkSite(deps, sitename)
     checkPermissions(deps["user"], ["admin"])
     dbI = deps["dbI"]
@@ -738,32 +906,25 @@ async def patchIntent(
     if ifMatch.strip() != _etag(row):
         return _problem(IntentError(412, "etag-mismatch", "ETag mismatch", "The intent changed since it was read. Read it again."))
     try:
-        patch = IntentPatch.model_validate(await _readJson(request, "application/merge-patch+json")).schedule
+        patchDoc = IntentPatch.model_validate(await _readJson(request, "application/merge-patch+json"))
     except IntentError as ex:
         return _problem(ex)
     except ValidationError as ex:
         return JSONResponse(status_code=422, content=validationProblem(ex), media_type=PROBLEM_TYPE)
-    if (resp := _notReady(deps)) is not None:
+    if patchDoc.classes is not None and not _isHostQoS(row):
+        return _problem(IntentError(422, "invalid-patch", "Invalid patch", "Only host QoS intents have classes.", [{"pointer": "/classes", "detail": "not a host QoS intent"}]))
+    if dry_run and patchDoc.classes is None:
+        return _problem(IntentError(422, "invalid-patch", "Invalid patch", "A dry run needs classes.", [{"pointer": "/classes", "detail": "give classes for a dry run"}]))
+    if not dry_run and (resp := _notReady(deps)) is not None:
         return resp
     now = getUTCnow()
     derived = deriveState(dbI, row, now)
+    if derived["version"] != row["version"]:
+        return _problem(IntentError(412, "etag-mismatch", "ETag mismatch", "The intent changed since it was read. Read it again."))
     if derived["state"] not in LIVE_STATES:
         return _problem(IntentError(409, "intent-not-modifiable", "Intent not modifiable", f"An intent in state {derived['state']} cannot be changed."))
-    try:
-        start, end, pointer = _newWindow(row, patch, now)
-        resolved = json.loads(row["resolved"])
-        if not (start >= row["starttime"] and end <= row["endtime"]):
-            site = withoutConnection(loadSiteState(deps, sitename), row["uid"])
-            try:
-                resolveIntent(site, pinnedIntent(resolved, start, end))
-            except IntentError as ex:
-                raise _repoint(ex, pointer) from ex
-    except IntentError as ex:
-        return _problem(ex)
-    dbI.insert("instancestartend", [{"instanceid": connid, "starttimestamp": start, "endtimestamp": end, "insertdate": now} for connid in json.loads(row["connids"])])
-    resolved["connections"][0]["_internal"].update({"start": start, "end": end})
-    resolved["schedule"] = _schedule(start, end)
-    history = json.loads(row["history"]) + [{"author": deps["user"]["user_info"]["sub"], "time": _rfc3339(now), "old": _schedule(row["starttime"], row["endtime"]), "new": _schedule(start, end)}]
-    _persist(dbI, row["uid"], starttime=start, endtime=end, resolved=json.dumps(resolved), version=row["version"] + 1, history=json.dumps(history))
-    final = _getRow(dbI, sitename, row["uid"])
-    return _json(request, _record(deriveState(dbI, final, now), sitename), headers={"ETag": _etag(final)})
+    if patchDoc.classes is not None:
+        if derived["state"] not in ("scheduled", "activated"):
+            return _problem(IntentError(409, "change-in-progress", "Change in progress", f"The intent is {derived['state']}. Change its classes once it is scheduled or activated."))
+        return await _changeClasses(request, deps, sitename, derived, patchDoc, now, dry_run)
+    return _changeSchedule(request, deps, sitename, derived, patchDoc.schedule, now)
