@@ -410,7 +410,8 @@ def _rangeEntries(entries: Any) -> list[tuple[str, Any, str]]:
 
 def _carried(state: SiteState, host: str) -> list[tuple[str, Any, str]]:
     """Return (interface, network, device) of the qos.hostqos_interfaces ranges a host declares: charged to master_intf,
-    shaped on the entry's device (the VLAN, bridge or macvlan master the traffic leaves through) (cached)."""
+    shaped on the entry's device (the VLAN, bridge or macvlan master the traffic leaves through) (cached).
+    """
     cache = state.cache.setdefault("hostqosCarried", {})
     if host not in cache:
         info = _dict(_dict(state.hosts.get(host)).get("hostinfo"))

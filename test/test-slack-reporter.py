@@ -32,8 +32,8 @@ def _longtextSqlite(_type, _compiler, **_kw):
 
 # pylint: disable=wrong-import-position
 from SiteFE.SlackReporter import slackreporter as sr
-from SiteRMLibs.DBBackend import dbinterface
-from SiteRMLibs.DBModels import REGISTRY, Base
+from SiteRMLibs.DBBackend import dbinterface  # skipcq: FLK-E402
+from SiteRMLibs.DBModels import REGISTRY, Base  # skipcq: FLK-E402
 
 UUID = "0a1b2c3d-1111-2222-3333-444455556666"
 CONN = f"urn:ogf:network:example.org:2024:conn+{UUID}:vt+l2-policy::Connection"
@@ -56,10 +56,11 @@ def activeOutput(*states):
     return {"vsw": {CONN: {**hosts, "_params": {}}}}
 
 
-class DBCase(unittest.TestCase):
+class DBCase(unittest.TestCase):  # skipcq: PTC-W0046
     """Fresh SQLite database with the tables the reporter uses."""
 
     def setUp(self):
+        """Create the reporter tables in a temp SQLite file and set the webhook URL."""
         self.tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         with mock.patch.dict(os.environ, {"DATABASE_URL": f"sqlite:///{self.tmp.name}/db.sqlite"}):
             self.dbI = dbinterface()
@@ -68,6 +69,7 @@ class DBCase(unittest.TestCase):
         self.env.start()
 
     def tearDown(self):
+        """Restore the environment and remove the temp directory."""
         self.env.stop()
         self.tmp.cleanup()
 
@@ -283,7 +285,8 @@ class CronTest(unittest.TestCase):
 class SendTest(unittest.TestCase):
     """sendWebhook reports success or a reason without the URL."""
 
-    def send(self, handler):
+    @staticmethod
+    def send(handler):
         """Send through a mocked transport."""
         with httpx.Client(transport=httpx.MockTransport(handler)) as http:
             return sr.sendWebhook(http, HOOK, {"text": "x"})
@@ -294,6 +297,7 @@ class SendTest(unittest.TestCase):
         self.assertEqual(self.send(lambda req: httpx.Response(404, text="no_service")), "HTTP 404 no_service")
 
         def boom(req):
+            """Fail every request with a connection error."""
             raise httpx.ConnectError(f"cannot reach {req.url}")
 
         self.assertEqual(self.send(boom), "ConnectError")
@@ -394,6 +398,7 @@ class ReporterTest(DBCase):
     """SlackReporter builds a delta report, waits for SENSE-O, sends and retries."""
 
     def setUp(self):
+        """SlackReporter without its constructor, on the test database."""
         super().setUp()
         self.rep = sr.SlackReporter.__new__(sr.SlackReporter)
         sr.Warnings.__init__(self.rep)
@@ -405,6 +410,7 @@ class ReporterTest(DBCase):
         """Return an HTTP client that records posts and answers with status."""
 
         def handler(req):
+            """Record the request and answer with status."""
             self.calls.append(req)
             return httpx.Response(status)
 
@@ -435,8 +441,8 @@ class ReporterTest(DBCase):
         """The report waits until SENSE-O reaches a final state."""
         self.addDelta("activated", addition=CONN)
         sr.notifyStateChange(self.dbI, "committed", {"uid": "d1"}, LOG)
-        answers = iter([{"orchestrator": "o", "status": "CREATE - COMMITTED"}, {"orchestrator": "o", "status": "CREATE - READY"}])
-        with mock.patch.object(sr, "senseoInstance", side_effect=lambda *args: next(answers)):
+        answers = [{"orchestrator": "o", "status": "CREATE - COMMITTED"}, {"orchestrator": "o", "status": "CREATE - READY"}]
+        with mock.patch.object(sr, "senseoInstance", side_effect=answers):
             for _ in range(2):
                 self.rep._checkDelta(self.dbI.get("slackreports")[0], activeOutput("activated"), None, [{"orchestrator": "o"}])  # pylint: disable=protected-access
                 if _ == 0:
