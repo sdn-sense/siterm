@@ -41,7 +41,7 @@ MAX_IP_CANDIDATES = 65536
 CONN = "/connections/0"
 
 
-def _err(status: int, slug: str, title: str, pointer: str, detail: str, extra: dict | None = None) -> IntentError:
+def _err(status: int, slug: str, title: str, pointer: str, detail: str, extra: dict | None = None) -> IntentError:  # pylint: disable=too-many-arguments,too-many-positional-arguments
     """Build an IntentError with one pointer entry."""
     return IntentError(status, slug, title, detail, [{"pointer": pointer, "detail": detail}], extra)
 
@@ -89,6 +89,7 @@ def _search(state: SiteState, termA: tuple[str, str], termB: tuple[str, str], sk
         return True
 
     def _dfs(node, visited, used, limit):
+        """Collect paths from node to termB that visit exactly limit nodes."""
         steps[0] += 1
         if len(found) >= MAX_PATHS or steps[0] > MAX_STEPS:
             return
@@ -302,7 +303,7 @@ def _freeAddress(pool, taken: set):
     raise _err(409, "pool-exhausted", "Address pool exhausted", f"{CONN}/ip_address_pool", f"No free address left in {pool}")
 
 
-def _assignIps(state: SiteState, conn: dict, terms: list[tuple[str, str]], start: int, end: int) -> tuple[dict[int, str], str | None]:
+def _assignIps(state: SiteState, conn: dict, terms: list[tuple[str, str]], start: int, end: int) -> tuple[dict[int, str], str | None]:  # pylint: disable=too-many-locals
     """Return ({terminal index: 'addr/len'}, pool prefix) for terminals that asked for an address."""
     want = {idx: term["assign_ip"] for idx, term in enumerate(conn["terminals"]) if term.get("assign_ip")}
     if not want:
@@ -381,19 +382,28 @@ def _pathList(ports: list[tuple[str, str]]) -> list[dict[str, str]]:
     return [{"node": node, "port": port} for node, port in ports]
 
 
-def resolveIntent(state: SiteState, intent: dict) -> dict:
-    """Resolve an intent dict into a dry-run document or raise IntentError."""
+def _connection(intent: dict) -> dict:
+    """Return the intent's only connection; it must have exactly two terminals."""
     conns = intent.get("connections") or []
     if len(conns) != 1:
         raise _err(422, "not-supported", "Not supported", "/connections", "Exactly one connection is supported")
     conn = conns[0]
     if len(conn.get("terminals") or []) != 2:
         raise _err(422, "not-supported", "Not supported", f"{CONN}/terminals", "Exactly two terminals are supported")
-    start, end = _schedule(intent, state.now)
+    return conn
+
+
+def _ends(state: SiteState, conn: dict) -> tuple[list[tuple[str, str]], list[tuple[str, str | None]]]:
+    """Return the resolved (terminals, hops) of a connection."""
     terms = [_resolveEnd(state, term, f"{CONN}/terminals/{idx}") for idx, term in enumerate(conn["terminals"])]
     if terms[0] == terms[1]:
         raise _err(422, "invalid-terminals", "Invalid terminals", f"{CONN}/terminals/1", "Both terminals are the same port")
     hops = [_resolveEnd(state, hop, f"{CONN}/hops/{idx}", True) for idx, hop in enumerate(conn.get("hops") or [])]
+    return terms, hops
+
+
+def _paths(state: SiteState, terms: list[tuple[str, str]], hops: list[tuple[str, str | None]]) -> list[tuple[list, list]]:
+    """Return (ports, links) of each path between the terminals that visits the hops and crosses a switch."""
     skip = frozenset(noVswSwitches(state))
     paths = [(_pathPorts(terms[0], terms[1], lst), lst) for lst in _search(state, terms[0], terms[1], skip)]
     # A host-to-host direct link has no switch port and would give an empty delta.
@@ -403,10 +413,11 @@ def resolveIntent(state: SiteState, intent: dict) -> dict:
         if skip:
             detail += f"; {', '.join(sorted(skip))} cannot carry a connection: no vsw entry equal to the switch name"
         raise _err(422, "no-path", "No path", CONN, detail)
-    facts = _Facts(state, start, end)
-    charge = conn["capacity_mbps"] if conn["qos_class"] != "bestEffort" else defaultCapacity(state)
-    reqLo, reqHi = max(t["vlan"][0] for t in conn["terminals"]), min(t["vlan"][1] for t in conn["terminals"])
-    requested = set(range(reqLo, reqHi + 1))
+    return paths
+
+
+def _candidates(facts: _Facts, paths: list[tuple[list, list]], conn: dict, charge: int, requested: set) -> list[dict]:
+    """Evaluate each path; fitting first, then fewer links, then more available bandwidth."""
     cands = []
     for ports, linkList in paths:
         if conn["qos_class"] != "bestEffort":
@@ -415,6 +426,11 @@ def resolveIntent(state: SiteState, intent: dict) -> dict:
         cand["links"] = linkList
         cands.append(cand)
     cands.sort(key=lambda cand: (not cand["fits"], len(cand["links"]), -(float("inf") if cand["available"] is None else cand["available"])))
+    return cands
+
+
+def _choose(facts: _Facts, cands: list[dict], conn: dict, charge: int, requested: set) -> dict:
+    """Return the first candidate that fits, is under max_policy_rate and has a free VLAN; raise the error of the first check none passes."""
     fitting = [cand for cand in cands if cand["fits"]]
     if not fitting:
         raise _bandwidthError(facts, cands)
@@ -426,13 +442,37 @@ def resolveIntent(state: SiteState, intent: dict) -> dict:
     chosen = next((cand for cand in fitting if cand["free"]), None)
     if chosen is None:
         raise _vlanError(facts, next((cand for cand in fitting if facts.allowed(cand["ports"], requested)), fitting[0]), conn["terminals"], requested)
+    return chosen
+
+
+def resolveIntent(state: SiteState, intent: dict) -> dict:  # pylint: disable=too-many-locals
+    """Resolve an intent dict into a dry-run document or raise IntentError."""
+    conn = _connection(intent)
+    start, end = _schedule(intent, state.now)
+    terms, hops = _ends(state, conn)
+    paths = _paths(state, terms, hops)
+    facts = _Facts(state, start, end)
+    charge = conn["capacity_mbps"] if conn["qos_class"] != "bestEffort" else defaultCapacity(state)
+    reqLo, reqHi = max(t["vlan"][0] for t in conn["terminals"]), min(t["vlan"][1] for t in conn["terminals"])
+    requested = set(range(reqLo, reqHi + 1))
+    cands = _candidates(facts, paths, conn, charge, requested)
+    chosen = _choose(facts, cands, conn, charge, requested)
     kept = [cand for cand in cands[:MAX_ALTERNATIVES] if cand is not chosen]
     vlan = min(chosen["free"])
     ips, pool = _assignIps(state, conn, terms, start, end)
     return _document(state, intent, conn, (start, end), chosen, kept, (vlan, charge, terms, (ips, pool)), facts)
 
 
-def _document(state: SiteState, intent: dict, conn: dict, window: tuple[int, int], chosen: dict, kept: list[dict], picked: tuple, facts: _Facts) -> dict:
+def _document(  # pylint: disable=too-many-arguments,too-many-positional-arguments,too-many-locals
+    state: SiteState,
+    intent: dict,
+    conn: dict,
+    window: tuple[int, int],
+    chosen: dict,
+    kept: list[dict],
+    picked: tuple,
+    facts: _Facts,
+) -> dict:
     """Assemble the dry-run document."""
     start, end = window
     vlan, charge, terms, (ips, pool) = picked

@@ -177,7 +177,8 @@ def _requestLines(request):
     for conn in request.get("connections", []) if isinstance(request, dict) else []:
         bandwidth = conn.get("bandwidth", {})
         pool = conn.get("ip_address_pool", {})
-        lines.append(f"   request: {request.get('type', '')} '{conn.get('name', '')}', {bandwidth.get('qos_class', '')} {bandwidth.get('capacity', '')}".rstrip() + (f", pool {pool.get('name')} {pool.get('netmask', '')}" if pool else ""))
+        poolText = f", pool {pool.get('name')} {pool.get('netmask', '')}" if pool else ""
+        lines.append(f"   request: {request.get('type', '')} '{conn.get('name', '')}', {bandwidth.get('qos_class', '')} {bandwidth.get('capacity', '')}".rstrip() + poolText)
         for term in conn.get("terminals", []):
             extra = " ".join(f"{key}={term[key]}" for key in ("assign_ip", "ipv6_prefix_list", "ipv4_prefix_list") if key in term)
             lines.append(f"      terminal {term.get('uri', '')} vlan {term.get('vlan_tag', '')} {extra}".rstrip())
@@ -189,7 +190,10 @@ def _driverLines(content):
     driver, now = content.get("driver", {}), getUTCnow()
     lines = [f"   {content['reason']}"] if content.get("reason") else []
     if driver:
-        lines.append(f"   orchestrator driver {driver.get('id', '')} ({str(driver.get('driverEjbPath', '')).rsplit('/', 1)[-1]}): status {driver.get('status')}, health {driver.get('health')}, errors {driver.get('errors')}, locked {driver.get('locked')}")
+        ejbName = str(driver.get("driverEjbPath", "")).rsplit("/", 1)[-1]
+        lines.append(
+            f"   orchestrator driver {driver.get('id', '')} ({ejbName}): status {driver.get('status')}, health {driver.get('health')}, errors {driver.get('errors')}, locked {driver.get('locked')}"
+        )
         lines.append(f"   orchestrator model version {driver.get('version') or 'none'}, driver refreshed {driver.get('updateTime') or 'never'}")
     if content.get("modelTime"):
         lines.append(f"   newest SiteRM model {_age(now, content['modelTime'])}")
@@ -218,7 +222,7 @@ def describeResults(rows, full=False):
         lines.append(f"{row['orchestrator']} instance {row['checkkey']}: {row['status']}, {stable} {content.get('error', '')}".rstrip())
         for label, value in (
             ("alias", info.get("alias")),
-            ("requestor", ", ".join(info.get("owners") or [info.get("owner", "")])),
+            ("requestor", ", ".join(info.get("owners") or [info.get("owner", "")])),  # skipcq: PY-W0800
             ("created", info.get("creation_time")),
             ("last change", info.get("timestamp")),
             ("last state", info.get("lastState")),
@@ -230,7 +234,8 @@ def describeResults(rows, full=False):
             if value not in (None, ""):
                 lines.append(f"   {label}: {value}")
         lines += _requestLines(info.get("request", {}))
-        lines.append(f"   checked {_age(now, row['updatedate'])}, manifest {_age(now, content.get('manifestdate'))}" + (f" (manifest error {content['manifesterror']})" if content.get("manifesterror") else ""))
+        manifestError = f" (manifest error {content['manifesterror']})" if content.get("manifesterror") else ""
+        lines.append(f"   checked {_age(now, row['updatedate'])}, manifest {_age(now, content.get('manifestdate'))}{manifestError}")
         if full and content.get("manifest"):
             lines += pprint.pformat(content["manifest"], width=160).splitlines()
     return lines

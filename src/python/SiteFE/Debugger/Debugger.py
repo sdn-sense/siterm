@@ -46,7 +46,7 @@ class Debugger(DebugService):
     """Debugger main process"""
 
     def __init__(self, config, sitename):
-        super(Debugger, self).__init__(config, sitename)
+        super().__init__(config, sitename)
         self.config = config if config else getGitConfig()
         self.sitename = sitename
         self.logger = getLoggingObject(config=self.config, service="Debugger")
@@ -54,7 +54,7 @@ class Debugger(DebugService):
         self.switches = {}
         self.siteDB = contentDB()
         self.debugdir = os.path.join(self.config.get(self.sitename, "privatedir"), "DebugRequests")
-        self.dbI = getVal(getDBConn("DebuggerService", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("DebuggerService", self), sitename=self.sitename)
         self.logger.info("====== Debugger Start Work. Sitename: %s", self.sitename)
 
     def refreshthread(self):
@@ -68,7 +68,7 @@ class Debugger(DebugService):
         return self.dbI.get("debugrequests", orderby=["updatedate", "DESC"], search=search, limit=50)
 
     def updateDebugWorker(self, **kwargs):
-        "Update hostname/workername for debug request"
+        """Update hostname/workername for debug request"""
         out = {
             "id": kwargs["id"],
             "state": kwargs["state"],
@@ -94,22 +94,21 @@ class Debugger(DebugService):
         services = self.dbI.get("services", orderby=["updatedate", "DESC"], limit=100)
         workers = {}
         for service in services:
-            if service["hostname"] not in workers:
-                # Check if service is not older than SERVICE_NOACCEPT_TIMEOUT minutes
-                if service.get("updatedate", 0) > getUTCnow() - SERVICE_NOACCEPT_TIMEOUT:
-                    workers[service["hostname"]] = {
-                        "hostname": service["hostname"],
-                        "servicename": service["servicename"],
-                        "updatedate": service["updatedate"],
-                    }
-                    # Load service information from file
-                    if service.get("serviceinfo"):
-                        if os.path.exists(service["serviceinfo"]):
-                            allinfo = self.siteDB.getFileContentAsJson(service["serviceinfo"])
-                            workers[service["hostname"]]["allinfo"] = allinfo
-                            workers[service["hostname"]]["serviceinfo"] = allinfo.get("serviceinfo", {})
-                        else:
-                            self.logger.warning(f"Service info file does not exist: {service}")
+            # Skip services older than SERVICE_NOACCEPT_TIMEOUT
+            if service["hostname"] not in workers and service.get("updatedate", 0) > getUTCnow() - SERVICE_NOACCEPT_TIMEOUT:
+                workers[service["hostname"]] = {
+                    "hostname": service["hostname"],
+                    "servicename": service["servicename"],
+                    "updatedate": service["updatedate"],
+                }
+                # Load service information from file
+                if service.get("serviceinfo"):
+                    if os.path.exists(service["serviceinfo"]):
+                        allinfo = self.siteDB.getFileContentAsJson(service["serviceinfo"])
+                        workers[service["hostname"]]["allinfo"] = allinfo
+                        workers[service["hostname"]]["serviceinfo"] = allinfo.get("serviceinfo", {})
+                    else:
+                        self.logger.warning("Service info file does not exist: %s", service)
         self.logger.debug("Loaded workers: %s", workers)
         return workers
 
@@ -121,15 +120,15 @@ class Debugger(DebugService):
             "workers-ranges.json",
         )
         out = {"ipv4": {}, "ipv6": {}}
-        for _, workerd in workers.items():
+        for workerd in workers.values():
             for iptype, ipoutname in [("inet", "ipv4"), ("inet6", "ipv6")]:
-                for key in workerd.get("serviceinfo", {}).get(iptype, {}).keys():
+                for key in workerd.get("serviceinfo", {}).get(iptype, {}):
                     subnet = getsubnet(key)
                     out.setdefault(ipoutname, {}).setdefault(subnet, [])
                     if key.split("/")[0] not in out[ipoutname][subnet]:
                         out[ipoutname][subnet].append(key.split("/")[0])
         self.siteDB.dumpFileContentAsJson(fpath, out)
-        self.logger.debug(f"Wrote worker ranges to {fpath}")
+        self.logger.debug("Wrote worker ranges to %s", fpath)
 
     def _findRangeOverlap(self, item, workers):
         """Find range overlap for the item."""
@@ -145,7 +144,7 @@ class Debugger(DebugService):
                 continue
             for ipval in workerd["serviceinfo"].get(iptype):
                 if checkoverlap(dynamicfrom, ipval):
-                    self.logger.info(f"Found overlap for {item} with {workername}")
+                    self.logger.info("Found overlap for %s with %s", item, workername)
                     return workername, ipval, ""
         return None, None, f"After all checks, no worker found suitable for {item}"
 
@@ -164,8 +163,8 @@ class Debugger(DebugService):
             try:
                 item = self.getFullData("undefined", item)
             except BadRequestError as ex:
-                self.logger.error(f"Received error during getFullData: {str(ex)}")
-                errmsg = f"Received error during getFullData: {str(ex)}"
+                self.logger.error("Received error during getFullData: %s", ex)
+                errmsg = f"Received error during getFullData: {ex!s}"
             # Load request information;
             if not errmsg:
                 workername, ipf, errmsg = self._findRangeOverlap(item, workers)
@@ -174,9 +173,9 @@ class Debugger(DebugService):
                 item["requestdict"]["hostname"] = workername
                 try:
                     self.siteDB.dumpFileContentAsJson(item["debuginfo"], item["requestdict"])
-                    self.updateDebugWorker(**{"id": item["id"], "state": "new", "hostname": workername})
+                    self.updateDebugWorker(id=item["id"], state="new", hostname=workername)
                 except BadRequestError as ex:
-                    errmsg = f"Received error during validate: {str(ex)}"
+                    errmsg = f"Received error during validate: {ex!s}"
             if errmsg:
                 retOut = {
                     "processOut": [],
@@ -186,14 +185,8 @@ class Debugger(DebugService):
                     "exitCode": -1,
                 }
                 self.siteDB.dumpFileContentAsJson(item["outputinfo"], retOut)
-                self.logger.error(f"Received an error to identify worker: {errmsg}")
-                self.updateDebugWorker(
-                    **{
-                        "id": item["id"],
-                        "state": "failed",
-                        "hostname": workername if workername else "notfound",
-                    }
-                )
+                self.logger.error("Received an error to identify worker: %s", errmsg)
+                self.updateDebugWorker(id=item["id"], state="failed", hostname=workername if workername else "notfound")
 
     def startwork(self):
         """Start execution and get new requests from FE"""
@@ -201,11 +194,11 @@ class Debugger(DebugService):
         self.switches = self.switch.getAllSwitches()
         for host in self.switches:
             for wtype in ["new", "active", "cancel"]:
-                self.logger.info(f"Get all {wtype} requests")
+                self.logger.info("Get all %s requests", wtype)
                 data = self.getData(host, wtype)
                 for item in data:
                     if not self.backgroundProcessItemExists(item):
-                        self.logger.info(f"Background process item does not exist. ID: {item['id']}")
+                        self.logger.info("Background process item does not exist. ID: %s", item["id"])
                         item = self.getFullData(host, item)
                     self.checkBackgroundProcess(item)
         # Find out workers for undefined - meaning dynamic

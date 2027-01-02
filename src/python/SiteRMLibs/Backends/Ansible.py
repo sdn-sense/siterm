@@ -2,7 +2,7 @@
 # pylint: disable=E1101, C0301
 """
 Ansible Backend
-Calls Ansible Runnner to get Switch configs, Apply configs,
+Calls Ansible Runner to get Switch configs, Apply configs,
 Calls Parser if available to parse additional Info from switch Out
 
 Authors:
@@ -21,7 +21,7 @@ import traceback
 import ansible_runner
 import yaml
 from SiteRMLibs.Backends import parsers
-from SiteRMLibs.CustomExceptions import ConfigException
+from SiteRMLibs.CustomExceptions import ConfigException, PluginException
 from SiteRMLibs.MainUtilities import getLoggingObject, getTempDir, withTimeout
 
 
@@ -48,7 +48,7 @@ class Switch:
         if not ansOut or not ansOut.stats:
             return failures
         for fkey in ["dark", "failures"]:
-            for host, _ in ansOut.stats.get(fkey, {}).items():
+            for host in ansOut.stats.get(fkey, {}):
                 for hostEvents in ansOut.host_events(host):
                     err = hostEvents.get("event_data", {}).get("res", {})
                     if hostEvents.get("event") in ["runner_on_ok", "runner_on_start"]:
@@ -61,13 +61,13 @@ class Switch:
                     failures = True
         return failures
 
-    def _writeInventoryInfo(self, out, subitem=""):
+    def writeInventoryInfo(self, out, subitem=""):
         """Write Ansible Inventory file (used only in a single apply)"""
         fname = f"{self.config.get('ansible', 'inventory' + subitem)}"
         with open(fname, "w", encoding="utf-8") as fd:
             fd.write(yaml.dump(out))
 
-    def _getInventoryInfo(self, hosts=None, subitem=""):
+    def getInventoryInfo(self, hosts=None, subitem=""):
         """Get Inventory Info. If hosts specified, only return for specific hosts"""
         with open(self.config.get("ansible", "inventory" + subitem), "r", encoding="utf-8") as fd:
             out = yaml.safe_load(fd.read())
@@ -102,20 +102,20 @@ class Switch:
         """Log Ansible Output"""
         # Log ansible output directory
         if ansOut and hasattr(ansOut, "config") and ansOut.config and hasattr(ansOut.config, "artifact_dir"):
-            self.logger.info(f"Ansible output dir for fruntime: {ansOut.config.artifact_dir}")
+            self.logger.info("Ansible output dir for fruntime: %s", ansOut.config.artifact_dir)
         if ansOut and hasattr(ansOut, "stdout") and ansOut.stdout:
             for line in ansOut.stdout:
-                self.logger.debug(f"[STDOUT] {line}")
+                self.logger.debug("[STDOUT] %s", line)
         else:
             self.logger.debug("No stdout available from ansible_runner.")
         if ansOut and hasattr(ansOut, "stderr") and ansOut.stderr:
             for line in ansOut.stderr:
-                self.logger.debug(f"[STDERR] {line}")
+                self.logger.debug("[STDERR] %s", line)
         else:
             self.logger.debug("No stderr available from ansible_runner.")
         if ansOut and hasattr(ansOut, "stats") and ansOut.stats:
             for key, value in ansOut.stats.items():
-                self.logger.debug(f"[STATS] {key}: {value}")
+                self.logger.debug("[STATS] %s: %s", key, value)
 
     @withTimeout(120)
     def _executeAnsible(self, playbook, hosts=None, subitem=""):
@@ -143,20 +143,23 @@ class Switch:
                 self.__logAnsibleOutput(ansOut)
                 return ansOut
             except FileNotFoundError as ex:
-                self.logger.error(f"Ansible playbook got FileNotFound (usually cleanup. Will retry in 5sec): {ex}")
-                self.logger.debug(f"Exception happened for {playbook} on hosts {hosts} with subitem {subitem}")
+                self.logger.error("Ansible playbook got FileNotFound (usually cleanup. Will retry in 5sec): %s", ex)
+                self.logger.debug("Exception happened for %s on hosts %s with subitem %s", playbook, hosts, subitem)
                 retryCount -= 1
                 time.sleep(self.config.getint("ansible", "ansible_runtime_retry_delay"))
             except Exception as ex:
-                self.logger.error(f"Ansible playbook got unexpected Exception: {ex}")
+                self.logger.error("Ansible playbook got unexpected Exception: %s", ex)
                 self.logger.debug(
-                    f"Exception happened for {playbook} on hosts {hosts} with subitem {subitem}",
+                    "Exception happened for %s on hosts %s with subitem %s",
+                    playbook,
+                    hosts,
+                    subitem,
                     exc_info=True,
                 )
-                self.logger.debug(f"Full traceback: {traceback.format_exc()}")
+                self.logger.debug("Full traceback: %s", traceback.format_exc())
                 retryCount -= 1
                 time.sleep(self.config.getint("ansible", "ansible_runtime_retry_delay"))
-        raise Exception("Ansible playbook execution failed after 3 retries. Check logs for more details.")
+        raise PluginException("Ansible playbook execution failed after 3 retries. Check logs for more details.")
 
     def getAnsNetworkOS(self, host, subitem=""):
         """Get Ansible network os from hosts file"""
@@ -166,20 +169,20 @@ class Switch:
         """Get Ansible Host Config"""
         fname = f"{self.config.get('ansible', 'inventory_host_vars_dir' + subitem)}/{host}.yaml"
         if not os.path.isfile(fname):
-            raise Exception(f"Ansible config file for {host} not available.")
+            raise ConfigException(f"Ansible config file for {host} not available.")
         with open(fname, "r", encoding="utf-8") as fd:
             out = yaml.safe_load(fd.read())
         return out
 
-    def _writeHostConfig(self, host, out, subitem=""):
+    def writeHostConfig(self, host, out, subitem=""):
         """Write Ansible Host config file"""
         fname = f"{self.config.get('ansible', 'inventory_host_vars_dir' + subitem)}/{host}.yaml"
         if not subitem and not os.path.isfile(fname):
-            raise Exception(f"Ansible config file for {host} not available.")
+            raise ConfigException(f"Ansible config file for {host} not available.")
         with open(fname, "w", encoding="utf-8") as fd:
             fd.write(yaml.dump(out))
 
-    def _applyNewConfig(self, hosts=None, subitem="", templateName="applyconfig.yaml"):
+    def applyNewConfig(self, hosts=None, subitem="", templateName="applyconfig.yaml"):
         """Apply new config and run ansible playbook"""
         self.verbosity = 0
         retries = 3
@@ -191,7 +194,7 @@ class Switch:
                 raise ConfigException(f"Got Value Error. Ansible configuration exception {ex}") from ex
             failures = self.getAnsErrors(ansOut)
             if failures:
-                self.logger.error(f"Ansible applyconfig failed. Retrying (out of {retries}) after 5sec sleep")
+                self.logger.error("Ansible applyconfig failed. Retrying (out of %s) after 5sec sleep", retries)
                 retries -= 1
                 time.sleep(5)
                 self.verbosity = 7
@@ -215,20 +218,20 @@ class Switch:
         """Load an ``ansible_facts_file`` temp file and delete it afterwards."""
         facts = {}
         if not os.path.isfile(fname):
-            self.logger.error(f"Ansible facts file {fname} not available. There might be issues.")
+            self.logger.error("Ansible facts file %s not available. There might be issues.", fname)
             return facts
         try:
             with open(fname, "r", encoding="utf-8") as fd:
                 facts = json.load(fd)
         except (OSError, ValueError) as ex:
-            self.logger.error(f"Could not parse JSON from {fname}: {ex}")
+            self.logger.error("Could not parse JSON from %s: %s", fname, ex)
         try:
             os.unlink(fname)
         except OSError as ex:
-            self.logger.warning(f"Could not remove ansible facts file {fname}: {ex}")
+            self.logger.warning("Could not remove ansible facts file %s: %s", fname, ex)
         return facts
 
-    def _getFacts(self, hosts=None, subitem=""):
+    def getFacts(self, hosts=None, subitem=""):
         """Get All Facts for all Ansible Hosts"""
         self.ansibleErrs = {}
         self._cleanupStaleFactsFiles(self.logger)
@@ -243,17 +246,17 @@ class Switch:
             self.logger.error(msg)
             targets = [hosts] if isinstance(hosts, str) else list(hosts or [])
             if not targets:
-                raise Exception(msg)
+                raise PluginException(msg)
             for host in targets:
                 self.ansibleErrs.setdefault(host, {}).setdefault("failures", []).append({"msg": msg})
             return out, self.ansibleErrs
-        for host, _ in ansOut.stats["ok"].items():
+        for host in ansOut.stats["ok"]:
             out.setdefault(host, {})
             for host_events in ansOut.host_events(host):
                 if host_events["event"] != "runner_on_ok":
                     continue
                 action = host_events["event_data"]["task_action"]
-                if action not in self.parsers.keys():
+                if action not in self.parsers:
                     self.logger.warning("Unsupported NOS. There might be issues. Contact dev team")
                 out[host] = host_events
                 host_events.setdefault("event_data", {}).setdefault("res", {}).setdefault("ansible_facts", {})
@@ -264,7 +267,7 @@ class Switch:
                 # If it still remains empty, we report error
                 if not host_events["event_data"]["res"]["ansible_facts"]:
                     msg = f"No facts available for {host}. There might be issues."
-                    self.logger.error(f"{msg}. Run ansible-runner manually and inform dev team.")
+                    self.logger.error("%s. Run ansible-runner manually and inform dev team.", msg)
                     self.ansibleErrs.setdefault(host, {}).setdefault("failures", [])
                     self.ansibleErrs[host]["failures"].append({"msg": msg})
         self.getAnsErrors(ansOut)
@@ -281,8 +284,8 @@ class Switch:
         for portname, portdata in inData.get("event_data", {}).get("res", {}).get("ansible_facts", {}).get("ansible_net_interfaces", {}).items():
             if portname.lower().startswith("vlan"):
                 vlanports.append(portname)
-            elif "tagged" in portdata and portdata["tagged"]:
-                self.logger.debug(f"[NewFeature] Port {portname} is tagged, adding to vlanports")
+            elif portdata.get("tagged"):
+                self.logger.debug("[NewFeature] Port %s is tagged, adding to vlanports", portname)
                 vlanports.append(portname)
         return vlanports
 
@@ -311,7 +314,7 @@ class Switch:
                     if vlanid in self.config.get(swname, "all_vlan_range_list"):
                         out.append(item)
                 else:
-                    self.logger.warning(f"Issue with vlan name {item}. Not able to make integer")
+                    self.logger.warning("Issue with vlan name %s. Not able to make integer", item)
                     out.append(item)
         else:
             # This point to an issue in SiteRM configuration. In this case we return all vlans
@@ -320,7 +323,7 @@ class Switch:
         return out
 
     @staticmethod
-    def getVlanKey(port):
+    def getVlanKey(port):  # pylint: disable=too-many-return-statements
         """Normalize Vlan Key between diff switches"""
         if port.startswith("Vlan_"):
             return int(port[5:])
@@ -355,5 +358,5 @@ class Switch:
             return [macs]
         if macs and isinstance(macs, list):
             return macs
-        self.logger.debug(f"Warning. Mac info not available for switch {key}. Path links might be broken.")
+        self.logger.debug("Warning. Mac info not available for switch %s. Path links might be broken.", key)
         return []

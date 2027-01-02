@@ -32,8 +32,8 @@ os.environ["DATABASE_URL"] = "sqlite://"
 
 # pylint: disable=wrong-import-position
 from SiteFE.PolicyService.stateMachine import StateMachine
-from SiteRMLibs.DBBackend import dbinterface
-from SiteRMLibs.DBModels import REGISTRY, Base
+from SiteRMLibs.DBBackend import dbinterface  # skipcq: FLK-E402
+from SiteRMLibs.DBModels import REGISTRY, Base  # skipcq: FLK-E402
 
 # SiteFE.REST.Delta/Model read the startup config and SiteFE.REST.dependencies loads Git config, auth keys and DB at import; stub those.
 with tempfile.NamedTemporaryFile("w", suffix=".yaml") as _conf:
@@ -59,10 +59,11 @@ def _delta(uid, insertdate, **kwargs):
     return row
 
 
-class DBTestCase(unittest.TestCase):
+class DBTestCase(unittest.TestCase):  # skipcq: PTC-W0046
     """Fresh in-memory database per test."""
 
     def setUp(self):
+        """Create the deltas, states and models tables in a fresh database."""
         self.dbI = dbinterface()
         Base.metadata.create_all(self.dbI.db.engine, tables=[REGISTRY[name].__table__ for name in ("deltas", "states", "models")])
 
@@ -71,6 +72,7 @@ class DBInterfacePagingTest(DBTestCase):
     """dbinterface.get offset and dbinterface.count."""
 
     def setUp(self):
+        """Insert five deltas with increasing insert dates."""
         super().setUp()
         self.dbI.insert("deltas", [_delta(f"d{i}", 1000 + i) for i in range(1, 6)])
 
@@ -90,6 +92,7 @@ class GetDeltasEndpointTest(DBTestCase):
     """GET /api/{sitename}/deltas pagination."""
 
     def setUp(self):
+        """Insert five deltas and build the endpoint dependencies."""
         super().setUp()
         self.dbI.insert("deltas", [_delta(f"d{i}", 1000) for i in range(1, 6)])
         self.deps = {"dbI": self.dbI, "config": {"MAIN": {SITENAME: {}}}}
@@ -123,8 +126,9 @@ class GetModelsEndpointTest(DBTestCase):
     """GET /api/{sitename}/models pagination."""
 
     def setUp(self):
+        """Insert five models and build the endpoint dependencies."""
         super().setUp()
-        self.dbI.insert("models", [{"uid": f"m{i}", "insertdate": 1000, "fileloc": f"/tmp/m{i}"} for i in range(1, 6)])
+        self.dbI.insert("models", [{"uid": f"m{i}", "insertdate": 1000, "fileloc": f"models/m{i}"} for i in range(1, 6)])
         self.deps = {"dbI": self.dbI, "config": {"MAIN": {SITENAME: {}}}}
 
     def _call(self, **kwargs):
@@ -163,6 +167,7 @@ class DeltaErrorPersistenceTest(DBTestCase):
     """Failure reasons are stored as JSON in deltas.error."""
 
     def setUp(self):
+        """Build a StateMachine without running its constructor."""
         super().setUp()
         self.sm = StateMachine.__new__(StateMachine)
         self.sm.logger = mock.Mock()

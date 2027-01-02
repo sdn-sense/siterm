@@ -160,7 +160,8 @@ def exceptionCode(excName):
 
 def exceptionCodes(rawCodes):
     """Normalize an iterable of exception classes / sentinel strings / None into
-    a deduplicated list of numeric codes, in first-seen order."""
+    a deduplicated list of numeric codes, in first-seen order.
+    """
     exccodes = []
     for item in rawCodes or []:
         code = exceptionCode(item)

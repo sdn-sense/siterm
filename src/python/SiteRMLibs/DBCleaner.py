@@ -23,7 +23,7 @@ class DBCleaner:
         self.config = config
         self.sitename = sitename
         self.logger = getLoggingObject(config=self.config, service="DBCleaner")
-        self.dbI = getVal(getDBConn("DBWorker", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("DBWorker", self), sitename=self.sitename)
         self.nextRun = int(getUTCnow() - 1)  # Make sure runs first time
 
     def refreshthread(self):
@@ -35,25 +35,24 @@ class DBCleaner:
         """Clean refresh_tokens"""
         olderthan = timedelta(hours=int(os.environ.get("REFRESH_TOKEN_TTL_HOURS", "12"))).total_seconds()
         timestamp = int(getUTCnow() - olderthan)
-        self.logger.info(f"Cleaning refresh_tokens older than {timestamp}")
+        self.logger.info("Cleaning refresh_tokens older than %s", timestamp)
         try:
             self.dbI.delete_comp("refresh_tokens", "expires_at", "<", timestamp)
         except pymysql.OperationalError as ex:
-            self.logger.error(f"Operational error while cleaning refresh_tokens: {ex}")
-            return
+            self.logger.error("Operational error while cleaning refresh_tokens: %s", ex)
 
     def clean(self, dbtable, olderthan):
         """Clean the database"""
-        self.logger.info(f"Cleaning {dbtable} for {self.sitename}")
+        self.logger.info("Cleaning %s for %s", dbtable, self.sitename)
         time_collumn = self.dbI.get_timestamp_column(dbtable)
         if not time_collumn:
-            self.logger.info(f"No timestamp column found for {dbtable}. Skipping.")
+            self.logger.info("No timestamp column found for %s. Skipping.", dbtable)
             return
 
         deleted = self.dbI.delete_comp(dbtable, time_collumn, "<", int(getUTCnow() - olderthan))
 
         if deleted:
-            self.logger.info(f"Deleted {deleted} rows from {dbtable}")
+            self.logger.info("Deleted %s rows from %s", deleted, dbtable)
 
     def startwork(self):
         """Start the cleaner"""
@@ -83,12 +82,12 @@ class DBCleaner:
             "senseomonitor",
             "slackreports",
         ]:
-            self.logger.info(f"Cleaning {table}")
+            self.logger.info("Cleaning %s", table)
             try:
                 self.clean(table, 7 * 86400)
-            except Exception as e:
-                self.logger.error(f"Error cleaning {table}: {e}")
-                self.logger.error(f"Full traceback: {traceback.format_exc()}")
+            except Exception as e:  # noqa: BLE001
+                self.logger.error("Error cleaning %s: %s", table, e)
+                self.logger.error("Full traceback: %s", traceback.format_exc())
         self.cleanAuth()
         self.logger.info("Cleaner finished")
 

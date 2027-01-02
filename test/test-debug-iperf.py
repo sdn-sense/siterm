@@ -4,6 +4,7 @@ import http.client
 import os
 import time
 import unittest
+from typing import ClassVar
 
 import yaml
 from SiteRMLibs.HTTPLibrary import Requests
@@ -29,7 +30,7 @@ def debugActions(cls):
         "sitename": "",
         "hostname": "undefined",
         "onetime": "True",
-        "ip": "0.0.0.0",
+        "ip": "0.0.0.0",  # skipcq: BAN-B104
         "port": "12345",
         "time": "300",
     }  # Random between high ones
@@ -74,7 +75,7 @@ def debugActions(cls):
 class TestUtils(unittest.TestCase):
     """UnitTest"""
 
-    PARAMS = {}
+    PARAMS: ClassVar[dict] = {}
 
     @classmethod
     def setUpClass(cls):
@@ -90,7 +91,7 @@ class TestUtils(unittest.TestCase):
 if __name__ == "__main__":
     conf = {}
     if not os.path.isfile("test-config.yaml"):
-        raise Exception("Configuration file not available for unit test")
+        raise RuntimeError("Configuration file not available for unit test")
     with open("test-config.yaml", "r", encoding="utf-8") as fd:
         conf = yaml.safe_load(fd)
     TestUtils.PARAMS = conf

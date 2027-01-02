@@ -58,20 +58,18 @@ startupConfig = getstartupconfig()
     ),
     tags=["Models"],
     responses={
-        **{
-            200: {
-                "description": "Model information retrieved successfully",
-                "headers": {"X-Total-Count": {"description": "Total number of models (ignoring limit and offset). Not sent when current is True.", "schema": {"type": "integer"}}},
-                "content": {"application/json": {"example": {"model": "example_model"}}},
-            },
-            404: {
-                "description": "Model not found",
-                "content": {"application/json": {"example": {"detail": "Model not found in the database. First time run?"}}},
-            },
-            304: {
-                "description": "Not Modified",
-                "content": {"application/json": {"example": {"detail": "Model not modified since last request"}}},
-            },
+        200: {
+            "description": "Model information retrieved successfully",
+            "headers": {"X-Total-Count": {"description": "Total number of models (ignoring limit and offset). Not sent when current is True.", "schema": {"type": "integer"}}},
+            "content": {"application/json": {"example": {"model": "example_model"}}},
+        },
+        404: {
+            "description": "Model not found",
+            "content": {"application/json": {"example": {"detail": "Model not found in the database. First time run?"}}},
+        },
+        304: {
+            "description": "Not Modified",
+            "content": {"application/json": {"example": {"detail": "Model not modified since last request"}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -173,28 +171,31 @@ async def getModelInfo(
     description=("Retrieves model information by its ID for the given site name."),
     tags=["Models"],
     responses={
-        **{
-            200: {
-                "description": "Model information retrieved successfully",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "id": "744bdc40-6c09-11f0-a13b-00000004e9ab",
-                            "creationTime": "2025-07-28T23:20:31.000+0000",
-                            "href": "http://sense-dev-sdsc.nrp-nautilus.io/api/T2_US_SDSC_DEV/models/744bdc40-6c09-11f0-a13b-00000004e9ab",
-                            "model": "<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://schemas.ogf.org/nml/2013/03/base#Topology> .\n<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://schemas.ogf.org/nml/2013/03/base#hasNode> <urn:ogf:network:nrp-nautilus-dev.io:2025:edgecore_s0> .\n<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://schemas.ogf.org/nml/2013/03/base#hasNode> <urn:ogf:network:nrp-nautilus-dev.io:2025:node-2-6.sdsc.optiputer.net> .\n",
-                        }
+        200: {
+            "description": "Model information retrieved successfully",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "id": "744bdc40-6c09-11f0-a13b-00000004e9ab",
+                        "creationTime": "2025-07-28T23:20:31.000+0000",
+                        "href": "http://sense-dev-sdsc.nrp-nautilus.io/api/T2_US_SDSC_DEV/models/744bdc40-6c09-11f0-a13b-00000004e9ab",
+                        "model": (
+                            "<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://schemas.ogf.org/nml/2013/03/base#Topology> "
+                            ".\n<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://schemas.ogf.org/nml/2013/03/base#hasNode> "
+                            "<urn:ogf:network:nrp-nautilus-dev.io:2025:edgecore_s0> .\n<urn:ogf:network:nrp-nautilus-dev.io:2025> "
+                            "<http://schemas.ogf.org/nml/2013/03/base#hasNode> <urn:ogf:network:nrp-nautilus-dev.io:2025:node-2-6.sdsc.optiputer.net> .\n"
+                        ),
                     }
-                },
+                }
             },
-            404: {
-                "description": "Model not found",
-                "content": {"application/json": {"example": {"detail": "Model not found in the database. First time run?"}}},
-            },
-            304: {
-                "description": "Not Modified",
-                "content": {"application/json": {"example": {"detail": "Model not modified since last request"}}},
-            },
+        },
+        404: {
+            "description": "Model not found",
+            "content": {"application/json": {"example": {"detail": "Model not found in the database. First time run?"}}},
+        },
+        304: {
+            "description": "Not Modified",
+            "content": {"application/json": {"example": {"detail": "Model not modified since last request"}}},
         },
         **DEFAULT_RESPONSES,
     },

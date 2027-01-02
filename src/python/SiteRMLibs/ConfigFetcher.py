@@ -23,7 +23,7 @@ class ConfigFetcher:
         self.logger = logger
         self.gitObj = GitConfig()
         self.config = None
-        self.failedCounter = os.getenv("CONFIG_FETCHER_COUNTER", "/dev/shm/config-fetcher-counter")
+        self.failedCounter = os.getenv("CONFIG_FETCHER_COUNTER", "/dev/shm/config-fetcher-counter")  # skipcq: BAN-B108
         self.FetcherReadyFile = f"{getTempDir()}/config-fetcher-ready"
         self.lastFetchTime = None
 
@@ -31,7 +31,7 @@ class ConfigFetcher:
         """Call to refresh thread for this specific class and reset parameters"""
         self.gitObj = GitConfig()
         self.config = None
-        self.failedCounter = os.getenv("CONFIG_FETCHER_COUNTER", "/dev/shm/config-fetcher-counter")
+        self.failedCounter = os.getenv("CONFIG_FETCHER_COUNTER", "/dev/shm/config-fetcher-counter")  # skipcq: BAN-B108
         self.FetcherReadyFile = f"{getTempDir()}/config-fetcher-ready"
 
     def _ensureCounterDir(self):
@@ -93,7 +93,7 @@ class ConfigFetcher:
             self._main()
             self._resetCounter()
             self.lastFetchTime = getUTCnow()
-        except Exception as ex:
+        except Exception as ex:  # noqa: BLE001
             self.logger.error(f"Got exception during config fetch: {ex}")
             self.logger.error(traceback.format_exc())
             self._incrementCounter()

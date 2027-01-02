@@ -106,10 +106,12 @@ class DeltaStatePortsTest(unittest.TestCase):
     """Reported delta states (device port names) find the active-delta model port."""
 
     def setUp(self):
+        """Build a policy stub and a host entry with one virtual and one physical port."""
         self.pol = SimpleNamespace(switch=_polcls().switch)
         self.hostEntry = {"Ethernet23-1-wc411": {"hasLabel": {}}, "Ethernet12-1": {"hasLabel": {}}, "_params": {"x": 1}}
 
     def _ports(self, hostport):
+        """Return PolicyService._deltaStatePorts for hostport on the test host entry."""
         return PolicyService._deltaStatePorts(self.pol, self.hostEntry, SW, hostport)
 
     def test_exact_match(self):

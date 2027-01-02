@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# pylint: disable=line-too-long
+# pylint: disable=line-too-long,too-few-public-methods
 """DB Models for SQLAlchemy.
 Title                   : siterm
 Author                  : Justas Balcas
@@ -63,7 +63,7 @@ class State(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     deltaid = Column(String(255), nullable=False)
-    state = Column(String(64), nullable=False)
+    state = Column(String(64), nullable=False)  # skipcq: PTC-W0052
     insertdate = Column(Integer, nullable=False)
 
 
@@ -141,7 +141,7 @@ class ServiceState(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     hostname = Column(String(255), nullable=False)
     servicename = Column(String(50), nullable=False)
-    servicestate = Column(String(50), nullable=False)
+    servicestate = Column(String(50), nullable=False)  # skipcq: PTC-W0052
     runtime = Column(Integer, nullable=False)
     version = Column(String(50), nullable=False)
     insertdate = Column(Integer, nullable=False)
@@ -210,7 +210,8 @@ class SNMPMon(Base):
 class BGPMon(Base):
     """BGPMon table. One row per host, output is the normalized
     {"vrf": ..., "afi_checked": [...], "peers": [...]} schema produced by
-    the bgpsummary.yaml ansible playbook (see docs/plans/bgp-monitoring.md)."""
+    the bgpsummary.yaml ansible playbook (see docs/plans/bgp-monitoring.md).
+    """
 
     __tablename__ = "bgpmon"
 
@@ -223,7 +224,8 @@ class BGPMon(Base):
 
 class BGPForceRescan(Base):
     """BGPForceRescan table. A row here signals BGPMonitoring.startwork() to
-    bypass its check-interval throttle and rescan immediately."""
+    bypass its check-interval throttle and rescan immediately.
+    """
 
     __tablename__ = "bgpforcerescan"
 
@@ -253,7 +255,7 @@ class ServiceAction(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     servicename = Column(String(64), nullable=False)
     hostname = Column(String(255), nullable=False)
-    serviceaction = Column(String(64), nullable=False)
+    serviceaction = Column(String(64), nullable=False)  # skipcq: PTC-W0052
     insertdate = Column(Integer, nullable=False)
 
 

@@ -46,7 +46,7 @@ BGP_CAPABLE_NETWORK_OS = {
 }
 
 
-class BGPMonitoring(Timing):
+class BGPMonitoring(Timing):  # pylint: disable=too-many-instance-attributes
     """BGP Monitoring main process"""
 
     def __init__(self, config, sitename):
@@ -57,11 +57,11 @@ class BGPMonitoring(Timing):
         self.switch = Switch(self.config, self.sitename)
         self.switches = {}
         self.diragent = contentDB()
-        self.dbI = getVal(getDBConn(COMPONENT, self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn(COMPONENT, self), sitename=self.sitename)
         self._lastActivePeers = None
         self._lastfullcheck = 0
         self._pendingRescans = 0
-        self.logger.info(f"====== {COMPONENT} Start Work. Sitename: {self.sitename}")
+        self.logger.info("====== %s Start Work. Sitename: %s", COMPONENT, self.sitename)
 
     def refreshthread(self):
         """Call to refresh thread for this specific class and reset parameters"""
@@ -92,7 +92,8 @@ class BGPMonitoring(Timing):
     def _activeBGPPeers(self):
         """Map of host -> set of normalized peer addresses from currently
         active BGP deltas (activeDeltas "rst" map, same fields RoutingService
-        uses to build sense_bgp)."""
+        uses to build sense_bgp).
+        """
         activedeltas = getActiveDeltas(self)
         rst = activedeltas.get("output", {}).get("rst", {})
         peersbyhost = {}
@@ -113,7 +114,8 @@ class BGPMonitoring(Timing):
     @staticmethod
     def _bareIP(addr):
         """Normalized IP with any /mask stripped, so a CIDR value (activeDeltas)
-        and a bare address (device output) compare equal."""
+        and a bare address (device output) compare equal.
+        """
         if not addr:
             return None
         norm = normalizedip(addr)
@@ -164,8 +166,8 @@ class BGPMonitoring(Timing):
 
     def _writeBgpmonInventory(self, hosts):
         """Write inventory + host_vars (with bgp_summary) into the _bgpmon subtree."""
-        inventory = self.switch.plugin._getInventoryInfo(list(hosts.keys()))
-        self.switch.plugin._writeInventoryInfo(inventory, "_bgpmon")
+        inventory = self.switch.plugin.getInventoryInfo(list(hosts.keys()))
+        self.switch.plugin.writeInventoryInfo(inventory, "_bgpmon")
         for host, params in hosts.items():
             hostconfig = self.switch.plugin.getHostConfig(host)
             hostconfig["bgp_summary"] = {
@@ -173,7 +175,7 @@ class BGPMonitoring(Timing):
                 "type": params["type"],
                 "detail": True,
             }
-            self.switch.plugin._writeHostConfig(host, hostconfig, "_bgpmon")
+            self.switch.plugin.writeHostConfig(host, hostconfig, "_bgpmon")
 
     @staticmethod
     def _extractBgpSummary(ansOut, host):
@@ -214,7 +216,8 @@ class BGPMonitoring(Timing):
         """Scan switches with an active BGP delta and refresh their bgpmon
         DB entry. Runs 3x in a row on a BGP peer-set change (one scan per
         Daemonizer tick), hourly, or immediately when a rescan is forced via
-        the REST API, whichever comes first."""
+        the REST API, whichever comes first.
+        """
         activepeers = self._activeBGPPeers()
         changed = self._activeBGPPeersChanged(activepeers)
         now = getUTCnow()
@@ -231,19 +234,19 @@ class BGPMonitoring(Timing):
             return
         else:
             reason = f"{MAX_CHECK_INTERVAL}s ceiling elapsed"
-        self.logger.info(f"[{self.sitename}]: Running BGP check ({reason}).")
+        self.logger.info("[%s]: Running BGP check (%s).", self.sitename, reason)
         self._lastfullcheck = now
 
         self.switch.getinfo()
         self.switches = self.switch.getAllSwitches()
         hosts = self._findBGPHosts(activepeers)
         if not hosts:
-            self.logger.info(f"[{self.sitename}]: No hosts with an active BGP delta found. Nothing to check.")
+            self.logger.info("[%s]: No hosts with an active BGP delta found. Nothing to check.", self.sitename)
             return
         self._writeBgpmonInventory(hosts)
-        ansOut, failures = self.switch.plugin._applyNewConfig(list(hosts.keys()), "_bgpmon", templateName="bgpsummary.yaml")
+        ansOut, failures = self.switch.plugin.applyNewConfig(list(hosts.keys()), "_bgpmon", templateName="bgpsummary.yaml")
         if failures:
-            self.logger.warning(f"[{self.sitename}]: Ansible failures during BGP check: {failures}")
+            self.logger.warning("[%s]: Ansible failures during BGP check: %s", self.sitename, failures)
             # This service reports OK on its next tick, so hand the device to its SwitchWorker:
             # it re-polls facts and keeps its state FAILED (failing readiness) until the device answers.
             for host in failures:
@@ -252,14 +255,14 @@ class BGPMonitoring(Timing):
         for host, params in hosts.items():
             bgpsummary = self._extractBgpSummary(ansOut, host)
             if bgpsummary is None:
-                self.logger.warning(f"[{host}]: No BGP summary result found in ansible output. Skipping DB write.")
+                self.logger.warning("[%s]: No BGP summary result found in ansible output. Skipping DB write.", host)
                 continue
             bgpsummary = self._tagSensePeers(bgpsummary, params["activepeers"])
             if not any(peer.get("sense") for peer in bgpsummary["peers"]):
-                self.logger.warning(f"[{host}]: Device's BGP summary did not include any peer matching this host's active BGP delta(s).")
+                self.logger.warning("[%s]: Device's BGP summary did not include any peer matching this host's active BGP delta(s).", host)
             self._writeToDB(host, bgpsummary)
             checked += 1
-        self.logger.info(f"[{self.sitename}]: BGP Monitoring finished. Checked {checked}/{len(hosts)} hosts with an active BGP delta.")
+        self.logger.info("[%s]: BGP Monitoring finished. Checked %s/%s hosts with an active BGP delta.", self.sitename, checked, len(hosts))
 
 
 def execute(config=None, args=None):

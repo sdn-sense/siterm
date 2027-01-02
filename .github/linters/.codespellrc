@@ -1,5 +1,5 @@
 [codespell]
 check-hidden =
 skip = package-lock.json,*/package-lock.json,*/go.mod,*/go.sum,*.log,.git
-# standarts is the name of the repo directory holding pylintrc.
-ignore-words-list = standarts
+# standarts is the name of the repo directory holding pylintrc; requestor is the SENSE term for who asked for a delta.
+ignore-words-list = standarts,requestor

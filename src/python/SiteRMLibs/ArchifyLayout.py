@@ -9,6 +9,7 @@ Date: 2026/10/30
 """
 
 import heapq
+import itertools
 
 ORIGIN_X = 60
 TOP_MARGIN = 100
@@ -157,6 +158,7 @@ class _Layout:
         channels = {}
 
         def add(channel, idx, field, start, end):
+            """Add a horizontal segment of route idx to a channel."""
             width = self.routes[idx]["width"]
             # Rightward runs leaving further right go higher, leftward runs leaving further left go higher: no crossings at the source.
             key = (0, -start if end > start else start)
@@ -306,7 +308,7 @@ def offsetPolyline(points, offset):
     """Shift an orthogonal polyline sideways by offset along each segment's right-hand normal, keeping corners square."""
     points = _simplify(points)
     normals = []
-    for start, end in zip(points, points[1:]):
+    for start, end in itertools.pairwise(points):
         dirX, dirY = _sign(end[0] - start[0]), _sign(end[1] - start[1])
         normals.append((-dirY * offset, dirX * offset))
     out = [[points[0][0] + normals[0][0], points[0][1] + normals[0][1]]]

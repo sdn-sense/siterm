@@ -11,6 +11,7 @@ UpdateDate              : 2022/05/09
 
 import traceback
 
+from SiteRMLibs.CustomExceptions import FailedToParseError, NotSupportedArgument
 from SiteRMLibs.ipaddr import normalizedip
 from SiteRMLibs.MainUtilities import generateMD5
 
@@ -19,7 +20,8 @@ def dictCompare(inDict, oldDict):
     """Compare dict and set any remaining items
     from current ansible yaml as absent in new one if
     it's status is present.
-    Return True if there is a difference, False if not"""
+    Return True if there is a difference, False if not
+    """
     # If equal - return
     eqval = False
     if inDict == oldDict:
@@ -31,7 +33,7 @@ def dictCompare(inDict, oldDict):
             if not inDict[key] or val.get("state") == "absent":
                 del inDict[key]
             continue
-        if val == "present" and key not in inDict.keys():
+        if val == "present" and key not in inDict:
             # Means current state is present, but model does not know anything
             inDict[key] = "absent"
             eqval = True
@@ -44,7 +46,8 @@ def dictCompare(inDict, oldDict):
 class RoutingService:
     """Routing Service Class. Adds all activeDelta params,
     compares with running active config, make things absent if they
-    are not existing anymore"""
+    are not existing anymore
+    """
 
     # pylint: disable=E1101,W0201,W0235
     def __init__(self):
@@ -62,7 +65,7 @@ class RoutingService:
             return groupName
         except Exception as ex:
             print(f"Full traceback: {traceback.format_exc()}")
-            raise Exception(f"Error while generating group name: {ex}") from ex
+            raise FailedToParseError(f"Error while generating group name: {ex}") from ex
 
     def _getDefaultBGP(self, host, emptydict=False):
         """Default yaml dict setup"""
@@ -106,7 +109,7 @@ class RoutingService:
                 remip = normalizedip(remip)
                 neighbor = bgpdict.setdefault("neighbor", {}).setdefault(iptype, {}).setdefault(remip, {})
                 if neighbor:
-                    raise Exception("Neighbor already defined. MultiPath neighbors not supported")
+                    raise NotSupportedArgument("Neighbor already defined. MultiPath neighbors not supported")
                 neighbor.setdefault("remote_asn", remasn)
                 neighbor.setdefault("state", "present")
                 neighbor.setdefault(
@@ -153,7 +156,7 @@ class RoutingService:
             if host not in switches:
                 continue
             self._getDefaultBGP(host)
-            for _, rFullDict in hostDict.items():
+            for rFullDict in hostDict.values():
                 if not self.checkIfStarted(rFullDict):
                     continue
                 for rtag, rDict in rFullDict.get("hasRoute", {}).items():

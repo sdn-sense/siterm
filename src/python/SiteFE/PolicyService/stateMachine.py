@@ -37,7 +37,7 @@ class StateMachine:
     def stateChangerDelta(self, dbObj, newState, **kwargs):
         """Delta State change."""
         tNow = getUTCnow()
-        self.logger.info(f"Changing delta {kwargs['uid']} to {newState}")
+        self.logger.info("Changing delta %s to %s", kwargs["uid"], newState)
         dbObj.update("deltas", [{"uid": kwargs["uid"], "state": newState, "updatedate": tNow}])
         dbObj.insert(
             "states",
@@ -94,7 +94,7 @@ class StateMachine:
             ],
             limit=50,
         ):
-            self.logger.info(f"Delta {dbentry['uid']} is in accepted state for more than {DELTA_COMMIT_TIMEOUT} seconds. Changing to remove state.")
+            self.logger.info("Delta %s is in accepted state for more than %s seconds. Changing to remove state.", dbentry["uid"], DELTA_COMMIT_TIMEOUT)
             self.stateChangerDelta(dbObj, "remove", **dbentry)
 
     def commit(self, dbObj, delta):
@@ -118,6 +118,7 @@ class StateMachine:
         for delta in dbObj.get("deltas", search=[["state", "committing"]]):
             self.stateChangerDelta(dbObj, "committed", **delta)
             self.modelstatechanger(dbObj, "add", **delta)
+        return None
 
     def committed(self, dbObj):
         """Committed state Check."""

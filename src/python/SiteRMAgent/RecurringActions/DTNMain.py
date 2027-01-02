@@ -40,9 +40,10 @@ from SiteRMLibs.MemDiskStats import MemDiskStats
 COMPONENT = "RecurringAction"
 
 
-class RecurringAction:
+class RecurringAction:  # pylint: disable=too-many-instance-attributes
     """Provisioning service communicates with Local controllers and applies
-    network changes."""
+    network changes.
+    """
 
     def __init__(self, config, sitename):
         self.config = config if config else getGitConfig()
@@ -121,7 +122,7 @@ class RecurringAction:
                 if not isinstance(tmp, dict):
                     msg = f"Returned output from {tmpName} method is not a dictionary. Type: {type(tmp)}"
                     self.logger.error(msg)
-                    raise ValueError(msg)
+                    raise ValueError(msg)  # noqa: TRY004  errorType ValueError is reported to the FE
                 outputDict[tmpName] = tmp
             except NotFoundError as ex:
                 outputDict[tmpName] = {
@@ -130,7 +131,7 @@ class RecurringAction:
                     "errMsg": str(ex),
                     "exception": str(ex),
                 }
-                excMsg += f" {str(ex)}"
+                excMsg += f" {ex!s}"
                 self.logger.error(
                     "%s received %s. Exception details: %s",
                     tmpName,
@@ -139,16 +140,16 @@ class RecurringAction:
                 )
                 self.logger.error("This error is fatal. Will not continue to report back to FE.")
                 raiseError = True
-            except Exception as ex:
+            except Exception as ex:  # noqa: BLE001
                 excType, excValue = sys.exc_info()[:2]
-                exmsg = f"{str(excType.__name__)}: {str(excValue)}, {str(ex)}. Full traceback: {traceback.format_exc()}"
+                exmsg = f"{excType.__name__!s}: {excValue!s}, {ex!s}. Full traceback: {traceback.format_exc()}"
                 outputDict[tmpName] = {
                     "errorType": str(excType.__name__),
                     "errorNo": -6,
                     "errMsg": str(excValue),
                     "exception": str(exmsg),
                 }
-                excMsg += f" {str(excType.__name__)}: {str(excValue)}"
+                excMsg += f" {excType.__name__!s}: {excValue!s}"
                 self.logger.critical(
                     "%s received %s. Exception details: %s. Full traceback: %s",
                     tmpName,
@@ -164,14 +165,14 @@ class RecurringAction:
                 if postMethod:
                     outputDict, warnings = postMethod(outputDict)
             except PluginFatalException as ex:
-                self.logger.error(f"Plugin {tmpName} raised fatal exception. Will not continue to report back to FE.")
-                self.logger.error(f"Exception details: {str(ex)}")
-                excMsg += f" {str(ex)}"
+                self.logger.error("Plugin %s raised fatal exception. Will not continue to report back to FE.", tmpName)
+                self.logger.error("Exception details: %s", ex)
+                excMsg += f" {ex!s}"
                 raiseError = True
             if warnings:
-                self.logger.warning(f"Plugin {tmpName} raised warning. Will continue to report back to FE.")
-                self.logger.warning(f"Exception details: {str(warnings)}")
-                excMsg += f" {str(warnings)}"
+                self.logger.warning("Plugin %s raised warning. Will continue to report back to FE.", tmpName)
+                self.logger.warning("Exception details: %s", warnings)
+                excMsg += f" {warnings!s}"
                 warnings = ""
         if raiseError:
             raise PluginException(excMsg)

@@ -47,7 +47,7 @@ def _normalize_ip(ip):
 class ConflictChecker(Timing, BWService):
     """Conflict Checker"""
 
-    def __init__(self, config, sitename):
+    def __init__(self, config, sitename):  # pylint: disable=super-init-not-called
         self.sitename = sitename
         self.config = config
         self.logger = getLoggingObject(config=self.config, service="PolicyService")
@@ -316,7 +316,7 @@ class ConflictChecker(Timing, BWService):
     def _bwOverlapCalculation(self, hostname, portName, connItems, oldConfig):
         """Calculate overlapping bandwidth used on device port"""
         usedBW = 0
-        for svcitem in ["vsw", "singleport", "kube"]:
+        for svcitem in ["vsw", "singleport", "kube"]:  # pylint: disable=too-many-nested-blocks
             for oldID, oldItems in oldConfig.get(svcitem, {}).items():
                 # connID == oldID was checked in step3. Skipping it
                 if oldID == self.newid:
@@ -337,7 +337,7 @@ class ConflictChecker(Timing, BWService):
         self.logger.info("Total used BW on %s %s: %s Mbps", hostname, portName, usedBW)
         return usedBW
 
-    def _hostQoSUsed(self, polcls, hostname, intf, connItems, oldConfig):
+    def _hostQoSUsed(self, polcls, hostname, intf, connItems, oldConfig):  # pylint: disable=too-many-arguments,too-many-positional-arguments
         """Return Mbit/s that active host QoS classes commit on a host NIC during the connection lifetime"""
         timings = self._getTimings(connItems)
         state = hostsState(polcls.hosts, oldConfig, getUTCnow())
@@ -358,7 +358,7 @@ class ConflictChecker(Timing, BWService):
             if site and not connID.startswith(f"{svcuri}:"):
                 raise OverlapException(f"Host QoS {connID}: class URI must start with {svcuri}:")
 
-    def checkhostqos(self, cls, items, oldConfig, newConfig, newDelta=False):
+    def checkhostqos(self, cls, items, oldConfig, newConfig, newDelta=False):  # pylint: disable=too-many-arguments,too-many-positional-arguments
         """Check new and modified host QoS classes one by one against the rest of the new config, as the hostqos intent resolver does"""
         state = hostsState(cls.hosts, {**newConfig, "hostqos": {}}, getUTCnow())
         # Stored classes carry Agent states a fresh parse does not have; they must not make a class look modified.
@@ -379,7 +379,7 @@ class ConflictChecker(Timing, BWService):
             state.active["hostqos"][connID] = items[connID]
             state.cache.clear()
 
-    def _checkRemainingBandwidth(self, polcls, hostname, hostitems, connItems, oldConfig):
+    def _checkRemainingBandwidth(self, polcls, hostname, hostitems, connItems, oldConfig):  # pylint: disable=too-many-arguments,too-many-positional-arguments
         """Check Remaining Bandwidth on device ports"""
         allPortIPs = self._getVlanIPs(hostitems, bwstats=True)
         for portIP in allPortIPs:
@@ -567,7 +567,7 @@ class ConflictChecker(Timing, BWService):
                 for ip1, ip2 in pairs:
                     self._checkIfIPOverlapDevice(ip1, ip2, iptype)
 
-    def checkvsw(self, cls, svcitems, oldConfig, newDelta=False):
+    def checkvsw(self, cls, svcitems, oldConfig, newDelta=False):  # pylint: disable=too-many-branches
         """Check vsw Service"""
         idstatetrack = {"modified": [], "new": [], "deleted": [], "unchanged": []}
         for connID, connItems in svcitems.items():
@@ -624,7 +624,8 @@ class ConflictChecker(Timing, BWService):
 
         def _rstoverlapwrapper(key, iptype):
             """Check if IP Ranges overlap and catch Exception.
-            True if fail. False if not."""
+            True if fail. False if not.
+            """
             try:
                 self._checkIfIPOverlap(nIPs.get(key, None), oIPs.get(key, None), iptype)
             except OverlapException:
@@ -706,7 +707,7 @@ class ConflictChecker(Timing, BWService):
                 self.checkhostqos(cls, ditems, oldConfig, newConfig, newDelta)
         return False
 
-    def checkActiveConfig(self, activeConfig):
+    def checkActiveConfig(self, activeConfig):  # pylint: disable=too-many-locals
         """Check all Active Config"""
         newconf = copy.deepcopy(activeConfig)
         cleaned = []

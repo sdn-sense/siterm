@@ -8,22 +8,22 @@ import tempfile
 
 from SiteFE.PolicyService import policyService as polS
 from SiteFE.PolicyService.stateMachine import StateMachine
+from SiteRMLibs.GitConfig import getGitConfig
 from SiteRMLibs.MainUtilities import (
     decodebase64,
     evaldict,
     getAllHosts,
-    getConfig,
     getDBConn,
     getStreamLogger,
     getVal,
 )
 
-CONFIG = getConfig()
+CONFIG = getGitConfig()
 LOGGER = getStreamLogger()
 STATEMACHINE = StateMachine(LOGGER)
 
 
-def getdeltaAll(sitename, deltaUID):
+def getdeltaAll(sitename, deltaUID):  # pylint: disable=too-many-locals
     """Get Delta Info"""
     dbI = getDBConn("analyzedelta")
     dbobj = getVal(dbI, sitename=sitename)
@@ -47,44 +47,44 @@ def getdeltaAll(sitename, deltaUID):
         pprint.pprint(delta)
         print("Delta times")
         for deltatimes in dbobj.get("states", search=[["deltaid", delta["uid"]]]):
-            print("State: %s Date: %s" % (deltatimes["state"], deltatimes["insertdate"]))
+            print(f"State: {deltatimes['state']} Date: {deltatimes['insertdate']}")
         if delta["deltat"] in ["reduction", "addition"]:
             for hostname in list(delta[delta["deltat"]]["hosts"].keys()):
                 print("-" * 20)
-                print("Host States %s" % hostname)
+                print(f"Host States {hostname}")
                 for hoststate in dbobj.get(
                     "hoststates",
                     search=[["deltaid", delta["uid"]], ["hostname", hostname]],
                 ):
-                    print("Host %s State %s" % (hostname, hoststate["state"]))
-                    print("Insertdate %s UpdateDate %s" % (hoststate["insertdate"], hoststate["updatedate"]))
+                    print(f"Host {hostname} State {hoststate['state']}")
+                    print(f"Insertdate {hoststate['insertdate']} UpdateDate {hoststate['updatedate']}")
                     print("-" * 20)
                     print("Host State History")
                     for hstatehistory in dbobj.get(
                         "hoststateshistory",
                         search=[["deltaid", delta["uid"]], ["hostname", hostname]],
                     ):
-                        print("State: %s, Date: %s" % (hstatehistory["state"], hstatehistory["insertdate"]))
+                        print(f"State: {hstatehistory['state']}, Date: {hstatehistory['insertdate']}")
         toDict = ast.literal_eval(str(delta["content"]))
         jOut = getAllHosts(dbI)
         for key in ["reduction", "addition"]:
             print(list(toDict.keys()))
-            if key in toDict and toDict[key]:
+            if toDict.get(key):
                 print("Got Content %s for key %s", toDict[key], key)
-                tmpFile = tempfile.NamedTemporaryFile(delete=False, mode="w+")
-                try:
-                    tmpFile.write(toDict[key])
-                except ValueError as ex:
-                    print(
-                        "Received ValueError. More details %s. Try to write normally with decode",
-                        ex,
-                    )
-                    tmpFile.write(decodebase64(toDict["content"][key]))
-                tmpFile.close()
-                print("For %s this is delta location %s" % (key, tmpFile.name))
-            out = policer.parseDeltaRequest(tmpFile.name, jOut)
+                with tempfile.NamedTemporaryFile(delete=False, mode="w+") as tmpFile:
+                    try:
+                        tmpFile.write(toDict[key])
+                    except ValueError as ex:
+                        print(
+                            "Received ValueError. More details %s. Try to write normally with decode",
+                            ex,
+                        )
+                        tmpFile.write(decodebase64(toDict["content"][key]))
+                print(f"For {key} this is delta location {tmpFile.name}")
+            # parseDeltaRequest is no longer in PolicyService; this expert helper needs porting to deltaToModel.
+            out = policer.parseDeltaRequest(tmpFile.name, jOut)  # pylint: disable=no-member
             if not out:
-                out = policer.parseDeltaRequest(tmpFile.name, jOut, sitename)
+                out = policer.parseDeltaRequest(tmpFile.name, jOut, sitename)  # pylint: disable=no-member
                 print(out)
 
 

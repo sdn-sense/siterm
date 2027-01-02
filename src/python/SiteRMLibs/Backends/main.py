@@ -25,6 +25,8 @@ from SiteRMLibs.CustomExceptions import (
     SWITCH_CHANNEL_MEMBER_DOWN,
     SWITCH_PORT_NOT_SWITCHPORT,
     SWITCH_PORT_OPER_DOWN,
+    NotSupportedArgument,
+    PluginException,
 )
 from SiteRMLibs.GitConfig import getGitConfig
 from SiteRMLibs.ipaddr import replaceSpecialSymbols
@@ -38,7 +40,7 @@ from SiteRMLibs.MainUtilities import (
 )
 
 
-class Switch(Node):
+class Switch(Node):  # pylint: disable=too-many-instance-attributes
     """Main Switch Class. It will load module based on config"""
 
     def __init__(self, config, site):
@@ -67,7 +69,7 @@ class Switch(Node):
         elif self.config[site]["plugin"] == "raw":
             self.plugin = Raw(self.config, self.site)
         else:
-            raise Exception(f"Plugin {self.config[site]['plugin']} is not supported. Contact Support")
+            raise NotSupportedArgument(f"Plugin {self.config[site]['plugin']} is not supported. Contact Support")
 
     def getWarnings(self):
         """Get Warnings as a list of (message, code) tuples."""
@@ -76,14 +78,14 @@ class Switch(Node):
     def mainCall(self, stateCall, inputDict, actionState):
         """Main caller function which calls specific state."""
         if stateCall == "activate":
-            out = self.activate(inputDict, actionState)
+            out = self.activate(inputDict, actionState)  # pylint: disable=no-member
         else:
-            raise Exception(f"Unknown State {stateCall}")
+            raise NotSupportedArgument(f"Unknown State {stateCall}")
         return out
 
     def _setDefaults(self, switchName):
         """Set Default vals inside output"""
-        for key in self.output.keys():
+        for key in self.output:
             self.output[key].setdefault(switchName, {})
 
     def _cleanOutput(self):
@@ -111,7 +113,7 @@ class Switch(Node):
             if device and dev != device:
                 continue
             fname = f"{self.config.get(sitename, 'privatedir')}/SwitchWorker/{dev}.update"
-            self.logger.info(f"Set Update flag for device {dev} {sitename}, {fname}")
+            self.logger.info("Set Update flag for device %s %s, %s", dev, sitename, fname)
             success = False
             while not success:
                 try:
@@ -119,12 +121,12 @@ class Switch(Node):
                         fd.write(str(getUTCnow()))
                         success = True
                 except OSError as ex:
-                    self.logger.error(f"Got OS Error writing {fname}. {ex}")
+                    self.logger.error("Got OS Error writing %s. %s", fname, ex)
                     time.sleep(1)
 
     def _delPortFromOut(self, switch, portname):
         """Delete Port from Output"""
-        for key in self.output.keys():
+        for key in self.output:
             if switch in self.output[key] and portname in self.output[key][switch]:
                 del self.output[key][switch][portname]
 
@@ -135,9 +137,7 @@ class Switch(Node):
             return tmpData["switchport"] not in ["yes", True, "true"]
         # "switchport" absent: only trust that as a real answer when the entry
         # carries no other physical-port attributes either (truly empty data).
-        if any(key in tmpData for key in ("operstatus", "lineprotocol", "mtu", "speed", "channel-member")):
-            return False
-        return True
+        return not any(key in tmpData for key in ("operstatus", "lineprotocol", "mtu", "speed", "channel-member"))
 
     def _getDBOut(self):
         """Get Database output of all switches configs for site"""
@@ -146,7 +146,7 @@ class Switch(Node):
         for item in tmp:
             self.switches["output"][item["device"]] = evaldict(item["output"])
             self.switches["output"][item["device"]].setdefault("dbinfo", {})
-            for key in item.keys():
+            for key in item:
                 if key != "output":
                     self.switches["output"][item["device"]]["dbinfo"][key] = item[key]
         if not self.switches.get("output"):
@@ -168,7 +168,7 @@ class Switch(Node):
             for switch, switchDict in self.output[key].items():
                 if switch not in self.switches["output"]:
                     continue
-                for portKey in switchDict.keys():
+                for portKey in switchDict:
                     self.output["portMapping"].setdefault(switch, {})
                     realportname = switchDict.get(portKey, {}).get("realportname")
                     if not realportname:
@@ -224,8 +224,8 @@ class Switch(Node):
             hostans = hostcfg.get("ansparams") if isinstance(hostcfg, dict) else None
             if isinstance(hostans, dict):
                 params.update(hostans)
-        except Exception as ex:
-            self.logger.debug(f"Could not read host_vars ansparams for {switchName}: {ex}")
+        except Exception as ex:  # noqa: BLE001
+            self.logger.debug("Could not read host_vars ansparams for %s: %s", switchName, ex)
         self._ansparamscache[switchName] = params
         return params
 
@@ -259,12 +259,12 @@ class Switch(Node):
             }
             if switch not in self.switches["output"]:
                 out["insertdate"] = getUTCnow()
-                self.logger.debug(f"No switches {switch} in database. Calling add")
+                self.logger.debug("No switches %s in database. Calling add", switch)
                 self.dbI.insert("switch", [out])
             else:
                 # Get ID from DB and update
                 out["id"] = self.switches["output"][switch]["dbinfo"]["id"]
-                self.logger.debug(f"Update switch {switch} in database.")
+                self.logger.debug("Update switch %s in database.", switch)
                 self.dbI.update("switch", [out])
         self._getDBOut()
 
@@ -281,8 +281,8 @@ class Switch(Node):
             if switch not in self.switches["output"]:
                 out["insertdate"] = getUTCnow()
                 out["output"] = "{}"
-                self.logger.debug(f"No switches {switch} in database. Calling to add error.")
-                self.logger.debug(f"Error: {errmsg}")
+                self.logger.debug("No switches %s in database. Calling to add error.", switch)
+                self.logger.debug("Error: %s", errmsg)
                 self.dbI.insert("switch", [out])
             else:
                 # Get ID from DB and update
@@ -290,8 +290,8 @@ class Switch(Node):
                 data = dict(self.switches["output"][switch])
                 data.pop("dbinfo", None)
                 out["output"] = jsondumps(data)
-                self.logger.debug(f"Update switch {switch} in database with error.")
-                self.logger.debug(f"Error: {errmsg}")
+                self.logger.debug("Update switch %s in database with error.", switch)
+                self.logger.debug("Error: %s", errmsg)
                 self.dbI.update("switch", [out])
         # Once updated, inserted. Update var from db
         self._getDBOut()
@@ -324,13 +324,13 @@ class Switch(Node):
         if not portData:
             return
         if portData.get("channel-member", ""):
-            self.logger.debug(f"Port {switch}{port} have channel members: {portData['channel-member']}")
+            self.logger.debug("Port %s%s have channel members: %s", switch, port, portData["channel-member"])
             for member in portData["channel-member"]:
-                self.logger.debug(f"Port {switch}{port} channel member: {member}")
+                self.logger.debug("Port %s%s channel member: %s", switch, port, member)
                 # Get port data for the channel member
                 memberData = self.plugin.getportdata(self.switches["output"][switch], member)
                 if not memberData:
-                    self.logger.debug(f"Channel member {member} data not found for port {switch}{port}")
+                    self.logger.debug("Channel member %s data not found for port %s%s", member, switch, port)
                     continue
                 if memberData.get("lineprotocol", "") != "up" or memberData.get("operstatus", "") not in ["up", "connected"]:
                     msg = f"Channel member {member} of port {switch}{port} is not up. Line protocol: {memberData.get('lineprotocol', '')}, Oper status: {memberData.get('operstatus', '')}"
@@ -352,14 +352,15 @@ class Switch(Node):
 
     def _mergeYamlAndSwitch(self, switch):
         """Merge yaml and Switch Info. Yaml info overwrites
-        any parameter in switch  configuration."""
+        any parameter in switch  configuration.
+        """
         ports, defVlans, portsIgn = getConfigParams(self.config, switch, self)
         if switch not in self.switches["output"]:
             return
         vlans = self.plugin.getvlans(self.switches["output"][switch])
         for port in list(list(ports) + list(vlans)):
             if port in portsIgn:
-                self.logger.debug(f"Port {switch}{port} ignored. It is under site configuration to ignore this port")
+                self.logger.debug("Port %s%s ignored. It is under site configuration to ignore this port", switch, port)
                 self._delPortFromOut(switch, port)
                 continue
             tmpData = self.plugin.getportdata(self.switches["output"][switch], port)
@@ -377,10 +378,9 @@ class Switch(Node):
                 self._delPortFromOut(switch, port)
                 continue
             # Exclude non-operational ports/port-channels from the model
-            if port not in vlans and not port.lower().startswith("vlan"):
-                if not self._checkPortOperStatus(switch, port, tmpData):
-                    self._delPortFromOut(switch, port)
-                    continue
+            if port not in vlans and not port.lower().startswith("vlan") and not self._checkPortOperStatus(switch, port, tmpData):
+                self._delPortFromOut(switch, port)
+                continue
             # Do check for port Members
             self._checkPortChannel(switch, port, tmpData)
             if port in vlans:
@@ -420,10 +420,10 @@ class Switch(Node):
 
     def getinfoNew(self, hosts=None):
         """Get information from network devices."""
-        out, err = self.plugin._getFacts(hosts)
+        out, err = self.plugin.getFacts(hosts)
         if err:
             self._insertErrToDB(err)
-            raise Exception(f"Failed ANSIBLE Runtime. See Error {str(err)}")
+            raise PluginException(f"Failed ANSIBLE Runtime. See Error {err!s}")
         self._insertToDB(out)
 
 

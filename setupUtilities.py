@@ -27,7 +27,7 @@ import sys
 # src/python/SiteFE/__init__.py
 # src/python/SiteRMAgent/__init__.py
 # src/python/SiteRMLibs/__init__.py
-VERSION = '1.6.7'
+VERSION = "1.6.7"
 
 
 def get_path_to_root(appendLocation=None):
@@ -42,10 +42,11 @@ def get_path_to_root(appendLocation=None):
     return fullPath
 
 
-def list_packages(packageDirs=None, recurse=True, ignoreThese=None, pyFiles=False):
+def list_packages(packageDirs=None, recurse=True, ignoreThese=None, pyFiles=False):  # pylint: disable=too-many-branches
     """Take a list of directories and return a list of all packages under those
     directories, Skipping 'CVS', '.svn', 'svn', '.git', '', 'sitermagent.egg-
-    info' files."""
+    info' files.
+    """
     if not packageDirs:
         packageDirs = []
     if not ignoreThese:
@@ -55,7 +56,7 @@ def list_packages(packageDirs=None, recurse=True, ignoreThese=None, pyFiles=Fals
     packages = []
     modules = []
     # Skip the following files
-    for aDir in packageDirs:
+    for aDir in packageDirs:  # pylint: disable=too-many-nested-blocks
         if recurse:
             # Recurse the sub-directories
             for dirpath, dummyDirnames, dummyFilenames in os.walk(aDir, topdown=True):

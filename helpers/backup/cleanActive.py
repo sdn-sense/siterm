@@ -4,17 +4,16 @@
 import pprint
 import sys
 
-from SiteRMLibs.FECalls import getDBConn
-from SiteRMLibs.MainUtilities import evaldict, getUTCnow, getVal
+from SiteRMLibs.MainUtilities import evaldict, getDBConn, getUTCnow, getVal
 
 
 def cleanup(sitename):
     """Clean ALL Active Deltas"""
-    dbI = getVal(getDBConn("CleanUp"), **{"sitename": sitename})
+    dbI = getVal(getDBConn("CleanUp"), sitename=sitename)
     activeDeltas = dbI.get("activeDeltas")
     action = "insert"
     print("=" * 100)
-    print("    Will delete the following active deltas from %s RM" % sitename)
+    print(f"    Will delete the following active deltas from {sitename} RM")
     if activeDeltas:
         activeDeltas = activeDeltas[0]
         activeDeltas["output"] = evaldict(activeDeltas["output"])

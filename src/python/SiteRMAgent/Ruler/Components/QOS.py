@@ -84,7 +84,7 @@ CLASSID = re.compile(r"[0-9a-f]{1,4}:[0-9a-f]{1,4}")
 STAT_KEYS = ("bytes", "packets", "drops", "overlimits", "requeues")
 
 
-class QOS:  # pylint: disable=too-many-public-methods
+class QOS:  # pylint: disable=too-many-public-methods,too-many-instance-attributes
     """QOS class to install new limit rules."""
 
     # pylint: disable=E1101
@@ -111,7 +111,8 @@ class QOS:  # pylint: disable=too-many-public-methods
 
     def qosStopped(self):
         """Return the QoS stop in effect for the site, or an empty dict.
-        While stopped, clear FireQOS only if it still has rules applied."""
+        While stopped, clear FireQOS only if it still has rules applied.
+        """
         try:
             self.qosStop = self.getData(f"/api/{self.sitename}/qosstop")
         except FailedGetDataFromFE as ex:
@@ -358,10 +359,11 @@ class QOS:  # pylint: disable=too-many-public-methods
             # Get params from request
             reqclass = l2req["params"].get("type", "undefined")
             uri = l2req["params"].get("uri", "undefined")
-            outlines = []
-            outlines.append(f"# SENSE VLAN {l2req['vlan']} {l2req['destport']} {outrate}{outtype} Class: {reqclass}\n")
-            outlines.append(f"# Request: {uri}\n")
-            outlines.append("# " + "-" * 80 + "\n")
+            outlines = [
+                f"# SENSE VLAN {l2req['vlan']} {l2req['destport']} {outrate}{outtype} Class: {reqclass}\n",
+                f"# Request: {uri}\n",
+                "# " + "-" * 80 + "\n",
+            ]
             # In case it is: guaranteedCapped,softCapped,bestEffort - we add diff class
             if reqclass == "guaranteedCapped":
                 outlines.append(f"{intfLine} {outrate}{outtype}\n")

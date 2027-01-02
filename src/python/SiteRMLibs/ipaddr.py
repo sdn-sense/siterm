@@ -48,7 +48,7 @@ def getMasterSlaveInterfaces():
 
 def getInterfaces():
     """Get all interface names"""
-    return netifaces.interfaces()
+    return netifaces.interfaces()  # pylint: disable=c-extension-no-member
 
 
 def getInterfaceTxQueueLen(interface):
@@ -61,7 +61,7 @@ def getAllSubInterfaces(interface):
     """Get All Sub Interfaces or return same interface if no subinterfaces"""
     slaves = []
     try:
-        with open(f"/sys/class/net/{interface}/bonding/slaves", "r", encoding="utf-8") as f:
+        with open(f"/sys/class/net/{interface}/bonding/slaves", "r", encoding="utf-8") as f:  # skipcq: PTC-W6004
             slaves = f.read().strip().split()
     except FileNotFoundError:
         slaves = [interface]
@@ -80,7 +80,7 @@ def getInterfaceSpeed(interface):
                 interfaceSpeed += speed
             else:
                 print(f"Interface {slave} speed is unknown and /sys/class/net/{slave}/speed returned -1.")
-        except Exception as ex:
+        except Exception as ex:  # noqa: BLE001
             print(f"Received an error trying to get interface speed. Error: {ex}. Will use default 10Gbps")
             print(f"Full traceback: {traceback.format_exc()}")
     return interfaceSpeed if interfaceSpeed else 10000
@@ -110,7 +110,7 @@ def getInterfaceIP(interface):
     """Get Interface IP"""
     out = {}
     try:
-        out = netifaces.ifaddresses(interface)
+        out = netifaces.ifaddresses(interface)  # pylint: disable=c-extension-no-member
     except ValueError:
         pass
     return out
@@ -171,7 +171,8 @@ def checkoverlap(net1, net2):
 def ipVersion(ipInput, strict=False):
     """Check if IP is valid.
     Input: str
-    Returns: (one of) IPv4, IPv6, Invalid"""
+    Returns: (one of) IPv4, IPv6, Invalid
+    """
     version = -1
     try:
         version = ip_network(ipInput, strict=strict).version
@@ -195,10 +196,10 @@ def getBroadCast(inIP):
 
 def replaceSpecialSymbols(valIn, reverse=False):
     """Replace all symbols [:/'" ] as they not supported in mrml tag"""
-    replacables = [[" ", "_"], ["/", "-"], ['"', ""], ["'", ""], [":", "__"]]
+    replaceables = [[" ", "_"], ["/", "-"], ['"', ""], ["'", ""], [":", "__"]]
     if reverse:
-        replacables = [[":", "__"], ["/", "-"], [" ", "_"]]
-    for repl in replacables:
+        replaceables = [[":", "__"], ["/", "-"], [" ", "_"]]
+    for repl in replaceables:
         if reverse:
             valIn = valIn.replace(repl[1], repl[0])
         else:

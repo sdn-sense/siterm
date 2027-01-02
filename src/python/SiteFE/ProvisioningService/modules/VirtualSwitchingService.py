@@ -20,6 +20,7 @@ Date                    : 2017/09/26
 UpdateDate              : 2022/05/09
 """
 
+from SiteRMLibs.CustomExceptions import FailedToParseError
 from SiteRMLibs.ipaddr import normalizedip
 
 
@@ -39,7 +40,8 @@ def getValFromConfig(config, switch, port, key):
 def dictCompare(inDict, oldDict, key1):
     """Compare dict and set any remaining items
     from current ansible yaml as absent in new one if
-    it's status is present"""
+    it's status is present
+    """
     # If equal - return
     if inDict == oldDict:
         return
@@ -53,7 +55,7 @@ def dictCompare(inDict, oldDict, key1):
         tmpKey = key
         if key1 in ["ipv4_address", "ipv6_address"]:
             tmpKey = normalizedip(key)
-        if val == "present" and tmpKey not in inDict.keys():
+        if val == "present" and tmpKey not in inDict:
             # Means current state is present, but model does not know anything
             inDict[tmpKey] = "absent"
         elif val not in ["present", "absent"]:
@@ -88,7 +90,7 @@ class VirtualSwitchingService:
     def _getVlanID(host, port, portDict):
         """Get vlan id from portDict"""
         if "hasLabel" not in portDict or "value" not in portDict["hasLabel"]:
-            raise Exception(f"Bad running config. Missing vlan entry: {host} {port} {portDict}")
+            raise FailedToParseError(f"Bad running config. Missing vlan entry: {host} {port} {portDict}")
         return portDict["hasLabel"]["value"]
 
     def _getdefaultVlan(self, host, port, portDict):
@@ -203,7 +205,7 @@ class VirtualSwitchingService:
         if not runningConf:
             return True
         for key, val in runningConf.items():
-            if key not in tmpD.keys() and val["state"] != "absent":
+            if key not in tmpD and val["state"] != "absent":
                 # Vlan is present in ansible config, but not in new config
                 # set vlan to state: 'absent'. In case it is absent already
                 # we dont need to set it again. Switch is unhappy to apply

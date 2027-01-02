@@ -22,10 +22,9 @@ class QualityOfService:
         """Check if QoS is enabled for this port"""
         # First check if this is enabled (either at port level, or globally at switch)
         hostratelimit = self.getConfigValue(host, "rate_limit")
-        if hostratelimit != "":
-            if not bool(hostratelimit):
-                self.logger.debug(f"QoS is not enabled at switch level for {host}. ")
-                return False
+        if hostratelimit != "" and not bool(hostratelimit):
+            self.logger.debug(f"QoS is not enabled at switch level for {host}. ")
+            return False
         portratelimit = portData.get("rate_limit", "NOTSET")
         if portratelimit == "NOTSET":
             # If not set, and switch level is set to true, then we assume it is enabled
@@ -84,9 +83,9 @@ class QualityOfService:
             # For anything else, if requested rate is higher than max policy rate, we set min_rate to maxPolicyRate
             vlanD["min_rate"] = maxPolicyRate
             # Max rate is set to maxPolicyRate, or to requested rate, whichever is lower
-            vlanD["max_rate"] = maxrem if maxrem < maxPolicyRate else maxPolicyRate
+            vlanD["max_rate"] = min(maxPolicyRate, maxrem)
         else:
-            vlanD["max_rate"] = maxrem if maxrem < maxPolicyRate else maxPolicyRate
+            vlanD["max_rate"] = min(maxPolicyRate, maxrem)
 
     def compareQoS(self, switch, runningConf, uuid=""):
         """Compare expected and running conf"""
@@ -95,7 +94,7 @@ class QualityOfService:
         if tmpD == runningConf:
             return False
         for key, val in runningConf.items():
-            if key not in tmpD.keys() and val["state"] != "absent":
+            if key not in tmpD and val["state"] != "absent":
                 # QoS is present in ansible config, but not in new config
                 # set qos to state: 'absent'. In case it is absent already
                 # we dont need to set it again. Switch is unhappy to apply

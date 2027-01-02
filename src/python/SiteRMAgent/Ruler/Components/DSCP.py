@@ -69,7 +69,7 @@ class DSCP:
                     continue
                 if not self._started(vals):
                     continue
-                for _port, vals1 in vals[self.hostname].items():
+                for vals1 in vals[self.hostname].values():
                     vlan_id = vals1.get("hasLabel", {}).get("value", "")
                     svc_type = vals1.get("hasService", {}).get("type", "")
                     if not vlan_id or svc_type not in _DSCP_CLASSES:
@@ -82,14 +82,14 @@ class DSCP:
         """Return list of {dst_ipv6, svc_type, uuid} for RST entries with a DSCP class."""
         result = []
         for uuid, vals in activeDeltas.get("output", {}).get("rst", {}).items():
-            for _, ipDict in vals.items():
+            for ipDict in vals.values():
                 for iptype, routes in ipDict.items():
                     if iptype != "ipv6" or "hasService" not in routes:
                         continue
                     svc_type = routes["hasService"].get("type", "")
                     if svc_type not in _DSCP_CLASSES:
                         continue
-                    for _, routeInfo in routes.get("hasRoute", {}).items():
+                    for routeInfo in routes.get("hasRoute", {}).values():
                         src = self.getPrefixes(routeInfo, "routeFrom", "ipv6")
                         dst = self.getPrefixes(routeInfo, "routeTo", "ipv6")
                         if src and not any(self.findOverlaps(prefix, "ipv6")[0] for prefix in src):
@@ -101,7 +101,8 @@ class DSCP:
 
     # ── L2: tc qdisc / filter helpers ─────────────────────────────────────────
 
-    def _has_root_prio(self, dev):
+    @staticmethod
+    def _has_root_prio(dev):
         """Return True if dev already has a root prio qdisc."""
         out, _ = externalCommand(f"tc qdisc show dev {dev}")
         return "qdisc prio" in out and "root" in out

@@ -387,6 +387,7 @@ def _orderTiers(devices, pairs):
         neighbours.setdefault(right, []).append(left)
 
     def rank(name):
+        """Sort key: mean index of the switches connected to name, then name."""
         positions = [switchIndex[peer] for peer in neighbours.get(name, []) if peer in switchIndex]
         return (sum(positions) / len(positions) if positions else len(switchIndex), name)
 
@@ -480,8 +481,8 @@ def _edgeDrawing(route, bundles, offsets, path):
     members = iter(offsets)
     for bundle in bundles:
         points = []
-        for link in bundle:
-            points.append(offsetPolyline(route["centreline"], next(members)))
+        for link, offset in zip(bundle, members):
+            points.append(offsetPolyline(route["centreline"], offset))
             cls, _, width = DOWN_LINK if link["down"] else speedClass(link["speed"])
             lines.append({"d": svgPath(points[-1]), "cls": cls, "width": width, "title": _linkText(link), "off": path is not None and not _onPath(link, path)})
         lags = [bundle[0]["ends"][dev]["lag"] for dev in (route["upper"], route["lower"])]

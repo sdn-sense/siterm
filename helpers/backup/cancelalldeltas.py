@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """Cancel all deltas in Site Frontend."""
 
-from __future__ import print_function
-
 import sys
 
 from SiteFE.PolicyService.stateMachine import StateMachine
-from SiteRMLibs.FECalls import getDBConn
-from SiteRMLibs.MainUtilities import getConfig, getLoggingObject, getVal
+from SiteRMLibs.GitConfig import getGitConfig
+from SiteRMLibs.MainUtilities import getDBConn, getLoggingObject, getVal
 
-CONFIG = getConfig()
+CONFIG = getGitConfig()
 LOGGER = getLoggingObject(config=CONFIG, service="Helpers")
 STATEMACHINE = StateMachine(CONFIG)
 
@@ -21,7 +19,7 @@ def deleteAll(sitename, deltaUID=None):
     for delta in dbobj.get("deltas"):
         if deltaUID and delta["uid"] != deltaUID:
             continue
-        print("Cancel %s" % delta["uid"])
+        print(f"Cancel {delta['uid']}")
         STATEMACHINE.stateChangerDelta(dbobj, "remove", **delta)
 
 
