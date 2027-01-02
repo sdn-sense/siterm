@@ -12,7 +12,7 @@ Date                    : 2025/07/14
 
 import os
 import traceback
-from typing import Any, Dict, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel, Field, constr
@@ -371,11 +371,11 @@ class DebugItem(BaseModel):
     """Debug Item Model."""
 
     # pylint: disable=too-few-public-methods
-    id: Optional[int] = None
+    id: int | None = None
     hostname: constr(strip_whitespace=True, min_length=1, max_length=255) = "undefined"  # Hostname to use. In case not set or undefined, requires to have a dynamicfrom set.
     state: constr(strip_whitespace=True, min_length=1, max_length=45) = "new"
-    request: Optional[Dict[str, Any]] = Field(default_factory=dict)
-    output: Optional[Dict[str, Any]] = Field(default_factory=dict)
+    request: dict[str, Any] | None = Field(default_factory=dict)
+    output: dict[str, Any] | None = Field(default_factory=dict)
 
 
 # ==========================================================
@@ -387,21 +387,19 @@ class DebugItem(BaseModel):
     description=("Returns a list of all possible debug actions for the given site name."),
     tags=["Debug"],
     responses={
-        **{
-            200: {
-                "description": "Debug actions list retrieved successfully",
-                "content": {"application/json": {"example": {"debug_actions_list": "example_debug_actions_list"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Action <action> not found in debug actions.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "no_action": {"detail": "Action <action> not found in debug actions."},
-                        }
+        200: {
+            "description": "Debug actions list retrieved successfully",
+            "content": {"application/json": {"example": {"debug_actions_list": "example_debug_actions_list"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Action <action> not found in debug actions.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "no_action": {"detail": "Action <action> not found in debug actions."},
                     }
-                },
+                }
             },
         },
         **DEFAULT_RESPONSES,
@@ -435,21 +433,19 @@ async def getDebugActionsList(
     description=("Returns information about a specific debug action for the given site name."),
     tags=["Debug"],
     responses={
-        **{
-            200: {
-                "description": "Debug action information retrieved successfully",
-                "content": {"application/json": {"example": {"debug_action_info": "example_debug_action_info"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Debug action <action> not found for site <sitename>.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "no_action": {"detail": "Debug action <action> not found for site <sitename>."},
-                        }
+        200: {
+            "description": "Debug action information retrieved successfully",
+            "content": {"application/json": {"example": {"debug_action_info": "example_debug_action_info"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Debug action <action> not found for site <sitename>.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "no_action": {"detail": "Debug action <action> not found for site <sitename>."},
                     }
-                },
+                }
             },
         },
         **DEFAULT_RESPONSES,
@@ -496,15 +492,13 @@ async def getDebugActionInfo(
     description=("Returns a list of allowed dynamicfrom ranges for the given site name."),
     tags=["Debug"],
     responses={
-        **{
-            200: {
-                "description": "Dynamic from ranges retrieved successfully",
-                "content": {"application/json": {"example": {"dynamicfrom_ranges": "example_dynamicfrom_ranges"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Dynamic from ranges file not found for site <sitename>.",
-                "content": {"application/json": {"example": {"no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."}}}},
-            },
+        200: {
+            "description": "Dynamic from ranges retrieved successfully",
+            "content": {"application/json": {"example": {"dynamicfrom_ranges": "example_dynamicfrom_ranges"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Dynamic from ranges file not found for site <sitename>.",
+            "content": {"application/json": {"example": {"no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."}}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -543,15 +537,13 @@ async def getDynamicFromRanges(
     description=("Returns the debug actions for the given site name."),
     tags=["Debug"],
     responses={
-        **{
-            200: {
-                "description": "Debug actions retrieved successfully. No action found returns empty array.",
-                "content": {"application/json": {"example": {"debug_actions": "example_debug_actions"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.",
-                "content": {"application/json": {"example": {"no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."}}}},
-            },
+        200: {
+            "description": "Debug actions retrieved successfully. No action found returns empty array.",
+            "content": {"application/json": {"example": {"debug_actions": "example_debug_actions"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.",
+            "content": {"application/json": {"example": {"no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."}}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -563,7 +555,7 @@ async def getDebugActions(
         description="The site name to get the debug action information for.",
         examples=[startupConfig.get("SITENAME", "default")],
     ),
-    debugvar: Optional[str] = Query(None, description="The debug action ID to retrieve information for."),
+    debugvar: str | None = Query(None, description="The debug action ID to retrieve information for."),
     limit: int = Query(
         LIMIT_DEFAULT,
         description="Limit the number of debug requests returned. Only applicable for debugvar 'ALL'.",
@@ -658,7 +650,7 @@ async def getDebugInfo(
     """Get Debug action information for a specific ID.
     In case of 'ALL', returns all debug requests.
     In case url param details is set, returns detailed information for the debug request.
-    In case limit is set, returns limited number of debug requests. Only appliable for 'ALL'.
+    In case limit is set, returns limited number of debug requests. Only applicable for 'ALL'.
     - Returns the debug action information for the given debug ID.
     """
     checkSite(deps, sitename)

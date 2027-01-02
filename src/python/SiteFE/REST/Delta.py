@@ -14,7 +14,7 @@ import hashlib
 import os
 from asyncio import sleep
 from contextlib import suppress
-from typing import Literal, Optional
+from typing import Literal
 
 from fastapi import (
     APIRouter,
@@ -324,12 +324,12 @@ class DeltaItem(BaseModel):
     """Service Item Model."""
 
     # pylint: disable=too-few-public-methods
-    modelId: Optional[constr(strip_whitespace=True, min_length=1, max_length=255)] = None
+    modelId: constr(strip_whitespace=True, min_length=1, max_length=255) | None = None
     # The id names the PolicyService request file, so it must not contain a path separator.
     id: constr(strip_whitespace=True, min_length=1, max_length=255, pattern=r"^[A-Za-z0-9._:-]+$")
     # Optional fields
-    reduction: Optional[constr(strip_whitespace=True, min_length=1)] = None
-    addition: Optional[constr(strip_whitespace=True, min_length=1)] = None
+    reduction: constr(strip_whitespace=True, min_length=1) | None = None
+    addition: constr(strip_whitespace=True, min_length=1) | None = None
 
 
 class DeltaTimeState(BaseModel):
@@ -352,41 +352,39 @@ class DeltaTimeState(BaseModel):
     description=("Retrieves deltas from the specified site, newest first. Use limit and offset to page through results; the X-Total-Count response header holds the total number of matching deltas."),
     tags=["Deltas"],
     responses={
-        **{
-            200: {
-                "description": "Deltas retrieved successfully",
-                "headers": {"X-Total-Count": {"description": "Total number of deltas matching the request (ignoring limit and offset).", "schema": {"type": "integer"}}},
-                "content": {
-                    "application/json": {
-                        "example": [
-                            {
-                                "id": "b1c68762-986d-4767-a796-fdd5f59b7ef0",
-                                "lastModified": 1753744800,
-                                "state": "activated",
-                                "href": "http://sense-dev-sdsc.nrp-nautilus.io/api/T2_US_SDSC_DEV/deltas/b1c68762-986d-4767-a796-fdd5f59b7ef0",
-                                "modelId": "f7a1b548-6c08-11f0-bfcf-00000005c83b",
-                            },
-                            {
-                                "id": "c814a8aa-a628-4335-a03e-9264228897e9",
-                                "lastModified": 1753744589,
-                                "state": "activated",
-                                "href": "http://sense-dev-sdsc.nrp-nautilus.io/api/T2_US_SDSC_DEV/deltas/c814a8aa-a628-4335-a03e-9264228897e9",
-                                "modelId": "385a0ead-6c08-11f0-b4ef-00000004e9ab",
-                            },
-                        ]
-                    }
-                },
+        200: {
+            "description": "Deltas retrieved successfully",
+            "headers": {"X-Total-Count": {"description": "Total number of deltas matching the request (ignoring limit and offset).", "schema": {"type": "integer"}}},
+            "content": {
+                "application/json": {
+                    "example": [
+                        {
+                            "id": "b1c68762-986d-4767-a796-fdd5f59b7ef0",
+                            "lastModified": 1753744800,
+                            "state": "activated",
+                            "href": "http://sense-dev-sdsc.nrp-nautilus.io/api/T2_US_SDSC_DEV/deltas/b1c68762-986d-4767-a796-fdd5f59b7ef0",
+                            "modelId": "f7a1b548-6c08-11f0-bfcf-00000005c83b",
+                        },
+                        {
+                            "id": "c814a8aa-a628-4335-a03e-9264228897e9",
+                            "lastModified": 1753744589,
+                            "state": "activated",
+                            "href": "http://sense-dev-sdsc.nrp-nautilus.io/api/T2_US_SDSC_DEV/deltas/c814a8aa-a628-4335-a03e-9264228897e9",
+                            "modelId": "385a0ead-6c08-11f0-b4ef-00000004e9ab",
+                        },
+                    ]
+                }
             },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - No deltas found in the system.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "no_deltas": {"detail": "No deltas found in the system."},
-                        }
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - No deltas found in the system.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "no_deltas": {"detail": "No deltas found in the system."},
                     }
-                },
+                }
             },
         },
         **DEFAULT_RESPONSES,
@@ -460,49 +458,47 @@ async def getDeltas(
     ),
     tags=["Deltas"],
     responses={
-        **{
-            201: {
-                "description": "Delta submitted successfully",
-                "content": {"application/json": {"example": {"delta": "example_delta"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Model not found in the database.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "model_not_found": {"detail": "Model not found in the database. First time run?"},
-                        }
+        201: {
+            "description": "Delta submitted successfully",
+            "content": {"application/json": {"example": {"delta": "example_delta"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Model not found in the database.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "model_not_found": {"detail": "Model not found in the database. First time run?"},
                     }
-                },
+                }
             },
-            400: {
-                "description": "Bad Request. Possible Reasons:\n - You did POST method, but nor reduction, nor addition is present.\n - Failed to accept delta.\n - Invalid Idempotency-Key header.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "delta_missing": {"detail": "You did POST method, but nor reduction, nor addition is present."},
-                            "delta_failed": {"detail": "Failed to accept delta. Error Message: <error_message>. Full dump: <full_dump>"},
-                            "invalid_key": {"detail": "Invalid Idempotency-Key header. Expected 1-255 printable ASCII characters."},
-                        }
+        },
+        400: {
+            "description": "Bad Request. Possible Reasons:\n - You did POST method, but nor reduction, nor addition is present.\n - Failed to accept delta.\n - Invalid Idempotency-Key header.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "delta_missing": {"detail": "You did POST method, but nor reduction, nor addition is present."},
+                        "delta_failed": {"detail": "Failed to accept delta. Error Message: <error_message>. Full dump: <full_dump>"},
+                        "invalid_key": {"detail": "Invalid Idempotency-Key header. Expected 1-255 printable ASCII characters."},
                     }
-                },
+                }
             },
-            409: {
-                "description": "Conflict. A request with the same Idempotency-Key is still being processed. Retry later with the same key (see Retry-After header).",
-                "content": {"application/json": {"example": {"detail": "A delta request with this Idempotency-Key is still being processed. Retry later with the same key."}}},
-            },
-            422: {
-                "description": "Unprocessable Content. The Idempotency-Key was already used with a different payload.",
-                "content": {"application/json": {"example": {"detail": "Idempotency-Key was already used for a different delta request. Use a new key for a new request."}}},
-            },
-            504: {
-                "description": (
-                    "Gateway Timeout. Possible Reasons:\n - Failed to accept delta. Timeout reached and output to accept delta is empty. With an Idempotency-Key, retry "
-                    "with the same key to get the result."
-                ),
-                "content": {"application/json": {"example": {"timeout": {"detail": "Failed to accept delta. Timeout reached and output to accept delta is empty. Please report to site admins."}}}},
-            },
+        },
+        409: {
+            "description": "Conflict. A request with the same Idempotency-Key is still being processed. Retry later with the same key (see Retry-After header).",
+            "content": {"application/json": {"example": {"detail": "A delta request with this Idempotency-Key is still being processed. Retry later with the same key."}}},
+        },
+        422: {
+            "description": "Unprocessable Content. The Idempotency-Key was already used with a different payload.",
+            "content": {"application/json": {"example": {"detail": "Idempotency-Key was already used for a different delta request. Use a new key for a new request."}}},
+        },
+        504: {
+            "description": (
+                "Gateway Timeout. Possible Reasons:\n - Failed to accept delta. Timeout reached and output to accept delta is empty. With an Idempotency-Key, retry "
+                "with the same key to get the result."
+            ),
+            "content": {"application/json": {"example": {"timeout": {"detail": "Failed to accept delta. Timeout reached and output to accept delta is empty. Please report to site admins."}}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -515,7 +511,7 @@ async def submitDelta(
         description="The site name to submit the delta for.",
         examples=[startupConfig.get("SITENAME", "default")],
     ),
-    idempotencyKey: Optional[str] = Header(
+    idempotencyKey: str | None = Header(
         None,
         alias="Idempotency-Key",
         description="Optional unique key to make retries of this request safe. Retries with the same key and payload return the original result instead of submitting the delta again.",
@@ -546,16 +542,15 @@ async def submitDelta(
     # A retry must replay (or wait for) the original result before anything below touches the delta.
     if idemKey and (replay := await _awaitIdempotentResult(request, deps, sitename, idemKey, fingerprint)):
         return replay
-    if delta := _getdeltas(deps["dbI"], deltaID=item.id):
-        # If delta is not in a final state, we delete it from db, and will add new one.
-        if delta["state"] not in [
-            "activated",
-            "failed",
-            "removed",
-            "accepted",
-            "accepting",
-        ]:
-            deps["dbI"].delete("deltas", [["uid", delta["uid"]]])
+    # If delta is not in a final state, we delete it from db, and will add new one.
+    if (delta := _getdeltas(deps["dbI"], deltaID=item.id)) and delta["state"] not in [
+        "activated",
+        "failed",
+        "removed",
+        "accepted",
+        "accepting",
+    ]:
+        deps["dbI"].delete("deltas", [["uid", delta["uid"]]])
     try:
         # Get latest model, and check if modelId is same as latest
         # If not, raise an Error, as model was updated, and things have changed.
@@ -598,26 +593,24 @@ async def submitDelta(
     description=("Retrieves delta information by its ID for the given site name."),
     tags=["Deltas"],
     responses={
-        **{
-            200: {
-                "description": "Delta information retrieved successfully",
-                "content": {"application/json": {"example": {"delta": "example_delta"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Delta not found in the database.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "delta_not_found": {"detail": "Delta not found in the database. First time run?"},
-                        }
+        200: {
+            "description": "Delta information retrieved successfully",
+            "content": {"application/json": {"example": {"delta": "example_delta"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Delta not found in the database.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "delta_not_found": {"detail": "Delta not found in the database. First time run?"},
                     }
-                },
+                }
             },
-            304: {
-                "description": "Delta not modified",
-                "content": {"application/json": {"example": {"detail": "Delta not modified. See Last-Modified header for the last modification date."}}},
-            },
+        },
+        304: {
+            "description": "Delta not modified",
+            "content": {"application/json": {"example": {"detail": "Delta not modified. See Last-Modified header for the last modification date."}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -678,42 +671,40 @@ async def getDeltaByID(
     description=("Retrieves the requester and user-tracking information recorded for the specified delta ID."),
     tags=["Deltas"],
     responses={
-        **{
-            200: {
-                "description": "Delta request information retrieved successfully",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "requestInfo": {
-                                "username": "senseoprod",
-                                "insertdate": 1775310535,
-                                "useraction": "submit",
-                                "email": "tlehman@es.net",
-                                "fullname": "Thomas Lehman",
-                                "host": "https://sense-o.es.net:8443",
-                                "organization": "",
-                                "otherinfo": {
-                                    "sense-request-email": "tlehman@es.net",
-                                    "sense-request-fullname": "Thomas Lehman",
-                                    "sense-request-host": "https://sense-o.es.net:8443",
-                                    "sense-request-organization": "",
-                                },
+        200: {
+            "description": "Delta request information retrieved successfully",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "requestInfo": {
+                            "username": "senseoprod",
+                            "insertdate": 1775310535,
+                            "useraction": "submit",
+                            "email": "tlehman@es.net",
+                            "fullname": "Thomas Lehman",
+                            "host": "https://sense-o.es.net:8443",
+                            "organization": "",
+                            "otherinfo": {
+                                "sense-request-email": "tlehman@es.net",
+                                "sense-request-fullname": "Thomas Lehman",
+                                "sense-request-host": "https://sense-o.es.net:8443",
+                                "sense-request-organization": "",
                             },
-                            "userTracking": [],
-                        }
+                        },
+                        "userTracking": [],
                     }
-                },
+                }
             },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Delta not found in the database.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "delta_not_found": {"detail": "Delta not found in the database."},
-                        }
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Delta not found in the database.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "delta_not_found": {"detail": "Delta not found in the database."},
                     }
-                },
+                }
             },
         },
         **DEFAULT_RESPONSES,
@@ -766,26 +757,24 @@ async def getDeltaRequestInfo(
     ),
     tags=["Deltas"],
     responses={
-        **{
-            200: {
-                "description": "Action performed successfully",
-                "content": {"application/json": {"example": {"result": "Action completed successfully"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Delta not found in the database.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "delta_not_found": {"detail": "Delta not found in the database. First time run?"},
-                        }
+        200: {
+            "description": "Action performed successfully",
+            "content": {"application/json": {"example": {"result": "Action completed successfully"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Delta not found in the database.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "delta_not_found": {"detail": "Delta not found in the database. First time run?"},
                     }
-                },
+                }
             },
-            400: {
-                "description": "Bad Request",
-                "content": {"application/json": {"example": {"detail": "Delta state 'X' is not valid for action 'Y'. Only 'Z' state is allowed."}}},
-            },
+        },
+        400: {
+            "description": "Bad Request",
+            "content": {"application/json": {"example": {"detail": "Delta state 'X' is not valid for action 'Y'. Only 'Z' state is allowed."}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -859,22 +848,20 @@ async def performActionOnDelta(
     description=("Retrieves time states for the specified delta ID."),
     tags=["Deltas"],
     responses={
-        **{
-            200: {
-                "description": "Time states retrieved successfully",
-                "content": {"application/json": {"example": {"time_states": "example_time_states"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Delta not found in the database.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "delta_not_found": {"detail": "Delta not found in the database. First time run?"},
-                            "delta_no_timestates": {"detail": "No time states found for the specified delta ID."},
-                        }
+        200: {
+            "description": "Time states retrieved successfully",
+            "content": {"application/json": {"example": {"time_states": "example_time_states"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Delta not found in the database.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "delta_not_found": {"detail": "Delta not found in the database. First time run?"},
+                        "delta_no_timestates": {"detail": "No time states found for the specified delta ID."},
                     }
-                },
+                }
             },
         },
         **DEFAULT_RESPONSES,
@@ -929,21 +916,19 @@ async def getTimeStatesForDelta(
     description=("Creates a new time state for the specified delta ID."),
     tags=["Deltas"],
     responses={
-        **{
-            201: {
-                "description": "Time state created successfully",
-                "content": {"application/json": {"example": {"time_state": "example_time_state"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Delta not found in the database.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "delta_not_found": {"detail": "Delta not found in the database. First time run?"},
-                        }
+        201: {
+            "description": "Time state created successfully",
+            "content": {"application/json": {"example": {"time_state": "example_time_state"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Delta not found in the database.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "delta_not_found": {"detail": "Delta not found in the database. First time run?"},
                     }
-                },
+                }
             },
         },
         **DEFAULT_RESPONSES,

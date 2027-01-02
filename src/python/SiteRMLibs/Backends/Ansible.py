@@ -2,7 +2,7 @@
 # pylint: disable=E1101, C0301
 """
 Ansible Backend
-Calls Ansible Runnner to get Switch configs, Apply configs,
+Calls Ansible Runner to get Switch configs, Apply configs,
 Calls Parser if available to parse additional Info from switch Out
 
 Authors:
@@ -21,7 +21,7 @@ import traceback
 import ansible_runner
 import yaml
 from SiteRMLibs.Backends import parsers
-from SiteRMLibs.CustomExceptions import ConfigException
+from SiteRMLibs.CustomExceptions import ConfigException, PluginException
 from SiteRMLibs.MainUtilities import getLoggingObject, getTempDir, withTimeout
 
 
@@ -48,7 +48,7 @@ class Switch:
         if not ansOut or not ansOut.stats:
             return failures
         for fkey in ["dark", "failures"]:
-            for host, _ in ansOut.stats.get(fkey, {}).items():
+            for host in ansOut.stats.get(fkey, {}):
                 for hostEvents in ansOut.host_events(host):
                     err = hostEvents.get("event_data", {}).get("res", {})
                     if hostEvents.get("event") in ["runner_on_ok", "runner_on_start"]:
@@ -156,7 +156,7 @@ class Switch:
                 self.logger.debug(f"Full traceback: {traceback.format_exc()}")
                 retryCount -= 1
                 time.sleep(self.config.getint("ansible", "ansible_runtime_retry_delay"))
-        raise Exception("Ansible playbook execution failed after 3 retries. Check logs for more details.")
+        raise PluginException("Ansible playbook execution failed after 3 retries. Check logs for more details.")
 
     def getAnsNetworkOS(self, host, subitem=""):
         """Get Ansible network os from hosts file"""
@@ -166,7 +166,7 @@ class Switch:
         """Get Ansible Host Config"""
         fname = f"{self.config.get('ansible', 'inventory_host_vars_dir' + subitem)}/{host}.yaml"
         if not os.path.isfile(fname):
-            raise Exception(f"Ansible config file for {host} not available.")
+            raise ConfigException(f"Ansible config file for {host} not available.")
         with open(fname, "r", encoding="utf-8") as fd:
             out = yaml.safe_load(fd.read())
         return out
@@ -175,7 +175,7 @@ class Switch:
         """Write Ansible Host config file"""
         fname = f"{self.config.get('ansible', 'inventory_host_vars_dir' + subitem)}/{host}.yaml"
         if not subitem and not os.path.isfile(fname):
-            raise Exception(f"Ansible config file for {host} not available.")
+            raise ConfigException(f"Ansible config file for {host} not available.")
         with open(fname, "w", encoding="utf-8") as fd:
             fd.write(yaml.dump(out))
 
@@ -243,17 +243,17 @@ class Switch:
             self.logger.error(msg)
             targets = [hosts] if isinstance(hosts, str) else list(hosts or [])
             if not targets:
-                raise Exception(msg)
+                raise PluginException(msg)
             for host in targets:
                 self.ansibleErrs.setdefault(host, {}).setdefault("failures", []).append({"msg": msg})
             return out, self.ansibleErrs
-        for host, _ in ansOut.stats["ok"].items():
+        for host in ansOut.stats["ok"]:
             out.setdefault(host, {})
             for host_events in ansOut.host_events(host):
                 if host_events["event"] != "runner_on_ok":
                     continue
                 action = host_events["event_data"]["task_action"]
-                if action not in self.parsers.keys():
+                if action not in self.parsers:
                     self.logger.warning("Unsupported NOS. There might be issues. Contact dev team")
                 out[host] = host_events
                 host_events.setdefault("event_data", {}).setdefault("res", {}).setdefault("ansible_facts", {})
@@ -281,7 +281,7 @@ class Switch:
         for portname, portdata in inData.get("event_data", {}).get("res", {}).get("ansible_facts", {}).get("ansible_net_interfaces", {}).items():
             if portname.lower().startswith("vlan"):
                 vlanports.append(portname)
-            elif "tagged" in portdata and portdata["tagged"]:
+            elif portdata.get("tagged"):
                 self.logger.debug(f"[NewFeature] Port {portname} is tagged, adding to vlanports")
                 vlanports.append(portname)
         return vlanports

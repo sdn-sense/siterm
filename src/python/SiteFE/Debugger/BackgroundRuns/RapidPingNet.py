@@ -30,7 +30,7 @@ class RapidPingNet(BaseDebugAction):
         """Log stats from ansible output"""
         for host in hosts:
             for host_events in ansOut.host_events(host):
-                if "stdout" in host_events and host_events["stdout"]:
+                if host_events.get("stdout"):
                     for line in host_events["stdout"].split("\n"):
                         self.logMessage(line)
                     for line in host_events.get("event_data", {}).get("res", {}).get("stdout", []):

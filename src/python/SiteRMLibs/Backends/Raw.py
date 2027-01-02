@@ -69,7 +69,7 @@ class Switch:
     @staticmethod
     def _executeAnsible(playbook, hosts=None, subitem=""):
         """Execute Ansible playbook. RAW Does nothing"""
-        return None
+        return
 
     def getAnsNetworkOS(self, host, subitem=""):
         """Get Ansible network o`s from hosts file"""
@@ -120,7 +120,7 @@ class Switch:
 
     @staticmethod
     def getVlanKey(port):
-        """Get Vlan Key. Normalize betwen diff switches"""
+        """Get Vlan Key. Normalize between diff switches"""
         if port.startswith("Vlan_"):
             return int(port[5:])
         if port.startswith("Vlan "):

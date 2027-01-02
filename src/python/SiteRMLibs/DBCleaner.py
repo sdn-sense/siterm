@@ -23,7 +23,7 @@ class DBCleaner:
         self.config = config
         self.sitename = sitename
         self.logger = getLoggingObject(config=self.config, service="DBCleaner")
-        self.dbI = getVal(getDBConn("DBWorker", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("DBWorker", self), sitename=self.sitename)
         self.nextRun = int(getUTCnow() - 1)  # Make sure runs first time
 
     def refreshthread(self):
@@ -85,7 +85,7 @@ class DBCleaner:
             self.logger.info(f"Cleaning {table}")
             try:
                 self.clean(table, 7 * 86400)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 self.logger.error(f"Error cleaning {table}: {e}")
                 self.logger.error(f"Full traceback: {traceback.format_exc()}")
         self.cleanAuth()

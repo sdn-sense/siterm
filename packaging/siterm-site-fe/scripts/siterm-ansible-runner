@@ -2,19 +2,18 @@
 """
 SENSE Ansible test runner
 """
-import os
-import sys
-import pprint
 import argparse
-import yaml
-from yaml import safe_dump as ydump
+import os
+import pprint
+import sys
+
 import ansible_runner
-from SiteRMLibs.MainUtilities import getLoggingObject
-from SiteRMLibs.MainUtilities import getActiveDeltas
-from SiteRMLibs.MainUtilities import getVal
-from SiteRMLibs.MainUtilities import getDBConn
-from SiteRMLibs.GitConfig import getGitConfig
+import yaml
 from SiteRMLibs.Backends.main import Switch
+from SiteRMLibs.GitConfig import getGitConfig
+from SiteRMLibs.MainUtilities import getActiveDeltas, getDBConn, getLoggingObject, getVal
+from yaml import safe_dump as ydump
+
 
 def getParser(description):
     """Returns the argparse parser."""
@@ -44,13 +43,13 @@ def getParser(description):
     return oparser
 
 
-class SwitchCleaner():
+class SwitchCleaner:
     """Class to clean switch data of sense vlans"""
     def __init__(self, args):
         self.config = getGitConfig()
         self.logger = getLoggingObject(logType="StreamLogger", service="AnsibleCleaner")
         self.switch = Switch(self.config, self.config.config["SITENAME"])
-        self.dbI = getVal(getDBConn('List', self), **{'sitename': self.config.config["SITENAME"]})
+        self.dbI = getVal(getDBConn('List', self), sitename=self.config.config["SITENAME"])
         self.args = args
 
 
@@ -129,16 +128,13 @@ class SwitchCleaner():
         for intf, intfdict in dataIn.get('ansible_net_interfaces', {}).items():
             if intf.startswith('Vlan'):
                 vlanid = int(intf.replace('Vlan', '').strip())
-                if vlanid in allvlans:
-                    if vlanid in usedvlansbydeltas and self.args.cleanswitch == 'onlyactive':
-                        print(f"CLEANING VLAN: {host} - {vlanid}")
-                        self._addVlan(hostclean, intf, vlanid, intfdict)
-                    elif vlanid not in usedvlansbydeltas and self.args.cleanswitch == 'exceptactive':
-                        print(f"CLEANING VLAN: {host} - {vlanid}")
-                        self._addVlan(hostclean, intf, vlanid, intfdict)
-                    elif self.args.cleanswitch == 'all':
-                        print(f"CLEANING VLAN: {host} - {vlanid}")
-                        self._addVlan(hostclean, intf, vlanid, intfdict)
+                if vlanid in allvlans and (
+                    (vlanid in usedvlansbydeltas and self.args.cleanswitch == 'onlyactive')
+                    or (vlanid not in usedvlansbydeltas and self.args.cleanswitch == 'exceptactive')
+                    or self.args.cleanswitch == 'all'
+                ):
+                    print(f"CLEANING VLAN: {host} - {vlanid}")
+                    self._addVlan(hostclean, intf, vlanid, intfdict)
         print(f"CLEANING SWITCH: {host}")
         if hostclean:
             self._getAnsibleCleanCommands(host, hostclean)
@@ -166,7 +162,7 @@ def printports(host, dataIn, _args):
     for port, portData in dataIn.get('ansible_net_interfaces', {}).items():
         if 'switchport' in portData and portData['switchport'] in ["yes", True, "true"]:
             out[host]['ports'][port] = {}
-            if 'bandwidth' in portData and portData['bandwidth']:
+            if portData.get('bandwidth'):
                 out[host]['ports'][port]['capacity'] = int(portData['bandwidth'])
     print('='*100)
     print('This is only a simple example output of interface names.')
@@ -195,12 +191,12 @@ def run(args):
     for playbook in playbooks:
         print(f"RUNNING PLAYBOOK: {playbook}")
         r = runAnsible(playbook, args.fulldebug)
-        for host, _ in r.stats['failures'].items():
+        for host in r.stats['failures']:
             for host_events in r.host_events(host):
                 if host_events['event'] != 'runner_on_failed':
                     continue
                 pprint.pprint(host_events)
-        for host, _ in r.stats['ok'].items():
+        for host in r.stats['ok']:
             print(f"HOSTNAME: {host}")
             print('='*100)
             for host_events in r.host_events(host):

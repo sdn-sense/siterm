@@ -34,6 +34,7 @@ from enum import Enum
 import simplejson as json
 from rdflib import Graph
 from SiteRMLibs.CustomExceptions import (
+    ConfigException,
     FailedInterfaceCommand,
     NotFoundError,
     WrongInputError,
@@ -66,7 +67,7 @@ def getstartupconfig(conffile="/etc/siterm.yaml"):
     conffile = os.getenv("SITERM_CONFIG_FILE", conffile)
     if not os.path.isfile(conffile):
         print(f"Config file {conffile} does not exist.")
-        raise Exception(f"Config file {conffile} does not exist.")
+        raise ConfigException(f"Config file {conffile} does not exist.")
     with open(conffile, "r", encoding="utf-8") as fd:
         out = yload(fd.read())
     return out
@@ -82,13 +83,12 @@ def loadEnvFile(filepath="/etc/environment"):
                 line = line.strip()
                 if not line or line.startswith("#"):
                     continue
-                if line.startswith("export "):
-                    line = line[len("export ") :]
+                line = line.removeprefix("export ")
                 if "=" not in line:
                     continue
                 key, value = line.split("=", 1)
                 os.environ[key.strip()] = value.strip()
-    except Exception as ex:  # pylint: disable=broad-except
+    except Exception as ex:  # noqa: BLE001  pylint: disable=broad-except
         print(f"Failed to load environment file {filepath}. Error: {ex}")
         print(f"Full traceback: {traceback.format_exc()}")
 
@@ -150,14 +150,14 @@ def getUTCnow(**kwargs):
     return int(datetime.datetime.now(datetime.timezone.utc).timestamp())
 
 
-def getVal(conDict, **kwargs):
+def getVal(connDict, **kwargs):
     """Get value from configuration."""
     # pylint: disable=broad-exception-raised
     if "sitename" in kwargs:
-        if kwargs["sitename"] in list(conDict.keys()):
-            return conDict[kwargs["sitename"]]
-        raise Exception("This SiteName is not configured on the Frontend. Contact Support")
-    raise Exception("This Call Should not happen. Contact Support")
+        if kwargs["sitename"] in list(connDict.keys()):
+            return connDict[kwargs["sitename"]]
+        raise ConfigException("This SiteName is not configured on the Frontend. Contact Support")
+    raise ConfigException("This Call Should not happen. Contact Support")
 
 
 def getFullUrl(config):
@@ -285,7 +285,7 @@ def readFile(fileName):
             content = fd.readlines()
         content = [x.rstrip() for x in content]
         return content
-    except IOError:
+    except OSError:
         # File does not exist
         return []
 
@@ -379,9 +379,7 @@ def firstRunCheck(firstRun, servicename):
 def firstRunFinished(servicename):
     """Check if first Run finished for a service."""
     fname = f"{getTempDir()}/siterm/{servicename.lower()}-first-run"
-    if os.path.exists(fname):
-        return False
-    return True
+    return not os.path.exists(fname)
 
 
 def getFileContentAsJson(inputFile):
@@ -575,15 +573,7 @@ def httpdate(timestamp):
         "Nov",
         "Dec",
     ][dat.month - 1]
-    return "%s, %02d %s %04d %02d:%02d:%02d GMT" % (
-        weekday,
-        dat.day,
-        month,
-        dat.year,
-        dat.hour,
-        dat.minute,
-        dat.second,
-    )
+    return f"{weekday}, {dat.day:02d} {month} {dat.year:04d} {dat.hour:02d}:{dat.minute:02d}:{dat.second:02d} GMT"
 
 
 def httptimestamp(inhttpdate):
@@ -778,11 +768,11 @@ def timedhourcheck(lockname, hours=1):
     starts from this run.
     """
     filename = f"{getTempDir()}/siterm-timed-lock-{lockname}"
-    now = datetime.datetime.now()
+    now = datetime.datetime.now().astimezone()
     if os.path.exists(filename):
         try:
             with open(filename, "r", encoding="utf-8") as fd:
-                timestamp = datetime.datetime.strptime(fd.read().strip(), "%Y-%m-%d %H:%M:%S")
+                timestamp = datetime.datetime.strptime(fd.read().strip(), "%Y-%m-%d %H:%M:%S").astimezone()
             if now - timestamp < datetime.timedelta(hours=hours):
                 return True
         except (OSError, ValueError):

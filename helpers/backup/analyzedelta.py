@@ -69,18 +69,17 @@ def getdeltaAll(sitename, deltaUID):
         jOut = getAllHosts(dbI)
         for key in ["reduction", "addition"]:
             print(list(toDict.keys()))
-            if key in toDict and toDict[key]:
+            if toDict.get(key):
                 print("Got Content %s for key %s", toDict[key], key)
-                tmpFile = tempfile.NamedTemporaryFile(delete=False, mode="w+")
-                try:
-                    tmpFile.write(toDict[key])
-                except ValueError as ex:
-                    print(
-                        "Received ValueError. More details %s. Try to write normally with decode",
-                        ex,
-                    )
-                    tmpFile.write(decodebase64(toDict["content"][key]))
-                tmpFile.close()
+                with tempfile.NamedTemporaryFile(delete=False, mode="w+") as tmpFile:
+                    try:
+                        tmpFile.write(toDict[key])
+                    except ValueError as ex:
+                        print(
+                            "Received ValueError. More details %s. Try to write normally with decode",
+                            ex,
+                        )
+                        tmpFile.write(decodebase64(toDict["content"][key]))
                 print(f"For {key} this is delta location {tmpFile.name}")
             out = policer.parseDeltaRequest(tmpFile.name, jOut)
             if not out:

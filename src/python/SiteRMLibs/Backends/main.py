@@ -25,6 +25,8 @@ from SiteRMLibs.CustomExceptions import (
     SWITCH_CHANNEL_MEMBER_DOWN,
     SWITCH_PORT_NOT_SWITCHPORT,
     SWITCH_PORT_OPER_DOWN,
+    NotSupportedArgument,
+    PluginException,
 )
 from SiteRMLibs.GitConfig import getGitConfig
 from SiteRMLibs.ipaddr import replaceSpecialSymbols
@@ -67,7 +69,7 @@ class Switch(Node):
         elif self.config[site]["plugin"] == "raw":
             self.plugin = Raw(self.config, self.site)
         else:
-            raise Exception(f"Plugin {self.config[site]['plugin']} is not supported. Contact Support")
+            raise NotSupportedArgument(f"Plugin {self.config[site]['plugin']} is not supported. Contact Support")
 
     def getWarnings(self):
         """Get Warnings as a list of (message, code) tuples."""
@@ -78,12 +80,12 @@ class Switch(Node):
         if stateCall == "activate":
             out = self.activate(inputDict, actionState)
         else:
-            raise Exception(f"Unknown State {stateCall}")
+            raise NotSupportedArgument(f"Unknown State {stateCall}")
         return out
 
     def _setDefaults(self, switchName):
         """Set Default vals inside output"""
-        for key in self.output.keys():
+        for key in self.output:
             self.output[key].setdefault(switchName, {})
 
     def _cleanOutput(self):
@@ -124,7 +126,7 @@ class Switch(Node):
 
     def _delPortFromOut(self, switch, portname):
         """Delete Port from Output"""
-        for key in self.output.keys():
+        for key in self.output:
             if switch in self.output[key] and portname in self.output[key][switch]:
                 del self.output[key][switch][portname]
 
@@ -135,9 +137,7 @@ class Switch(Node):
             return tmpData["switchport"] not in ["yes", True, "true"]
         # "switchport" absent: only trust that as a real answer when the entry
         # carries no other physical-port attributes either (truly empty data).
-        if any(key in tmpData for key in ("operstatus", "lineprotocol", "mtu", "speed", "channel-member")):
-            return False
-        return True
+        return not any(key in tmpData for key in ("operstatus", "lineprotocol", "mtu", "speed", "channel-member"))
 
     def _getDBOut(self):
         """Get Database output of all switches configs for site"""
@@ -146,7 +146,7 @@ class Switch(Node):
         for item in tmp:
             self.switches["output"][item["device"]] = evaldict(item["output"])
             self.switches["output"][item["device"]].setdefault("dbinfo", {})
-            for key in item.keys():
+            for key in item:
                 if key != "output":
                     self.switches["output"][item["device"]]["dbinfo"][key] = item[key]
         if not self.switches.get("output"):
@@ -168,7 +168,7 @@ class Switch(Node):
             for switch, switchDict in self.output[key].items():
                 if switch not in self.switches["output"]:
                     continue
-                for portKey in switchDict.keys():
+                for portKey in switchDict:
                     self.output["portMapping"].setdefault(switch, {})
                     realportname = switchDict.get(portKey, {}).get("realportname")
                     if not realportname:
@@ -224,7 +224,7 @@ class Switch(Node):
             hostans = hostcfg.get("ansparams") if isinstance(hostcfg, dict) else None
             if isinstance(hostans, dict):
                 params.update(hostans)
-        except Exception as ex:
+        except Exception as ex:  # noqa: BLE001
             self.logger.debug(f"Could not read host_vars ansparams for {switchName}: {ex}")
         self._ansparamscache[switchName] = params
         return params
@@ -423,7 +423,7 @@ class Switch(Node):
         out, err = self.plugin.getFacts(hosts)
         if err:
             self._insertErrToDB(err)
-            raise Exception(f"Failed ANSIBLE Runtime. See Error {str(err)}")
+            raise PluginException(f"Failed ANSIBLE Runtime. See Error {err!s}")
         self._insertToDB(out)
 
 

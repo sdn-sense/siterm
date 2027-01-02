@@ -50,7 +50,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
             self.logger = getLoggingObject(config=self.config, service="ProvisioningService")
         self.sitename = sitename
         self.switch = Switch(config, sitename)
-        self.dbI = getVal(getDBConn("ProvisioningService", self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn("ProvisioningService", self), sitename=self.sitename)
         workDir = self.config.get("general", "privatedir") + "/ProvisioningService/"
         createDirs(workDir)
         self.yamlconfuuid = {}
@@ -87,9 +87,9 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
         """Get Config Val"""
         try:
             return self.config.get(section, option)
-        except (NoOptionError, NoSectionError) as ex:
+        except (NoOptionError, NoSectionError):
             if raiseError:
-                raise ex
+                raise
         return ""
 
     def prepareYamlConf(self, activeConfig, switches):
@@ -166,7 +166,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
     def __reportDeltaState(self, **kwargs):
         """Report state to db (requires diff reporting based on vsw/rst)"""
         if kwargs["acttype"] in ["vsw", "singleport"] and kwargs.get("applied"):
-            for _key, items in kwargs["applied"].items():
+            for items in kwargs["applied"].values():
                 tmpkwargs = copy.deepcopy(kwargs)
                 tmpkwargs["uuidstate"] = self.__identifyReportState(items, **kwargs)
                 for intf in items.get("tagged_members"):
@@ -174,7 +174,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
                     self.__insertDeltaStateDB(**tmpkwargs)
         if kwargs["acttype"] == "rst" and kwargs.get("applied"):
             kwargs["uuidstate"] = self.__identifyReportState(kwargs["applied"], **kwargs)
-            for key, _items in kwargs["applied"].get("neighbor", {}).items():
+            for key in kwargs["applied"].get("neighbor", {}):
                 kwargs["hostport"] = key
                 self.__insertDeltaStateDB(**kwargs)
 
@@ -219,7 +219,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
 
     def applyIndvConfig(self, swname, uuid, key, acttype, raiseExc=True):
         """Apply a single delta to network devices and report to DB it's state"""
-        # Write new inventory file, based on the currect active(just in case things have changed)
+        # Write new inventory file, based on the current active(just in case things have changed)
         # or container was restarted
         if not self.yamlconfuuid.get(acttype, {}).get(uuid, {}).get(swname, {}).get(key, {}):
             return
@@ -242,7 +242,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
             curActiveConf[key]["state"] = self._identifyFinalState(curActiveConf[key])
             try:
                 curActiveConf[key]["groupName"] = self.generateGroupName(curActiveConf[key], uuid)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 return
         # Add ansible specific parameters
         curActiveConf["ansparams"] = self.switch.getAnsibleParams(swname)
@@ -253,7 +253,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
         try:
             self.applyConfig(raiseExc, [swname], "_singleapply")
             networkstate = "ok"
-            self.logger.info(f"Apply was succesful for {uuid}, {swname}, {key}, {acttype}")
+            self.logger.info(f"Apply was successful for {uuid}, {swname}, {key}, {acttype}")
             if uuid in self.activateretry:
                 del self.activateretry[uuid]
         except SwitchException as ex:
@@ -263,16 +263,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
             self.activateretry.setdefault(uuid, {"count": 0, "lasttimestamp": getUTCnow()})
             self.activateretry[uuid]["count"] += 1
             self.activateretry[uuid]["lasttimestamp"] = getUTCnow()
-        self.__reportDeltaState(
-            **{
-                "swname": swname,
-                "uuid": uuid,
-                "acttype": acttype,
-                "key": key,
-                "applied": curActiveConf[key],
-                "uuidstate": networkstate,
-            }
-        )
+        self.__reportDeltaState(swname=swname, uuid=uuid, acttype=acttype, key=key, applied=curActiveConf[key], uuidstate=networkstate)
 
     def calculateQoS(self, switches):
         """Calculate QoS for all switches"""
@@ -403,7 +394,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
         try:
             self.switch.getinfoNew()
             return True
-        except Exception as ex:
+        except Exception as ex:  # noqa: BLE001
             self.logger.error(f"First-run switch fact refresh failed, falling back to blind apply: {ex}")
             return False
 
@@ -416,7 +407,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
         """
         try:
             return self._deviceRunningMatchesInner(swname, uuid, acttype)
-        except Exception as ex:
+        except Exception as ex:  # noqa: BLE001
             self.logger.error(f"_deviceRunningMatches failed for {acttype} {uuid} on {swname}, will apply: {ex}")
             return False
 

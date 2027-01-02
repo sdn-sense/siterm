@@ -80,7 +80,7 @@ def getInterfaceSpeed(interface):
                 interfaceSpeed += speed
             else:
                 print(f"Interface {slave} speed is unknown and /sys/class/net/{slave}/speed returned -1.")
-        except Exception as ex:
+        except Exception as ex:  # noqa: BLE001
             print(f"Received an error trying to get interface speed. Error: {ex}. Will use default 10Gbps")
             print(f"Full traceback: {traceback.format_exc()}")
     return interfaceSpeed if interfaceSpeed else 10000
@@ -196,10 +196,10 @@ def getBroadCast(inIP):
 
 def replaceSpecialSymbols(valIn, reverse=False):
     """Replace all symbols [:/'" ] as they not supported in mrml tag"""
-    replacables = [[" ", "_"], ["/", "-"], ['"', ""], ["'", ""], [":", "__"]]
+    replaceables = [[" ", "_"], ["/", "-"], ['"', ""], ["'", ""], [":", "__"]]
     if reverse:
-        replacables = [[":", "__"], ["/", "-"], [" ", "_"]]
-    for repl in replacables:
+        replaceables = [[":", "__"], ["/", "-"], [" ", "_"]]
+    for repl in replaceables:
         if reverse:
             valIn = valIn.replace(repl[1], repl[0])
         else:

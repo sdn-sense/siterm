@@ -16,7 +16,7 @@ import time
 import traceback
 from collections import defaultdict, deque
 from functools import wraps
-from typing import Any, Dict, List, Union
+from typing import Any
 
 from fastapi import Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
@@ -203,7 +203,7 @@ def checkSite(deps, sitename: str):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Site '{sitename}' is not configured in the system. Please check the request and configuration.")
 
 
-def checkPermissions(userinfo, required_perms: List[str]):
+def checkPermissions(userinfo, required_perms: list[str]):
     """Check if the user has the required permissions."""
     user_perm = userinfo.get("user_info", {}).get("perm", 0)
     print(f"User permissions: {user_perm}, Required permissions: {required_perms}")
@@ -277,8 +277,8 @@ class APIResponse:
     @staticmethod
     def genResponse(
         request: Request,
-        data: Union[Dict[str, Any], List[Any]],
-        headers: Dict[str, str] = None,
+        data: dict[str, Any] | list[Any],
+        headers: dict[str, str] | None = None,
         status_code: int = 200,
     ):
         """Generate a response based on the request and data."""

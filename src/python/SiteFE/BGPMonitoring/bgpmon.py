@@ -57,7 +57,7 @@ class BGPMonitoring(Timing):
         self.switch = Switch(self.config, self.sitename)
         self.switches = {}
         self.diragent = contentDB()
-        self.dbI = getVal(getDBConn(COMPONENT, self), **{"sitename": self.sitename})
+        self.dbI = getVal(getDBConn(COMPONENT, self), sitename=self.sitename)
         self._lastActivePeers = None
         self._lastfullcheck = 0
         self._pendingRescans = 0

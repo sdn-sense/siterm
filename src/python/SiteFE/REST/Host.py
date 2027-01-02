@@ -199,19 +199,17 @@ async def gethosts(
     description=("Adds a new host in the database. THIS IS INTERNAL API CALL FOR AGENTS TO ADD HOSTS."),
     tags=["Hosts"],
     responses={
-        **{
-            200: {
-                "description": "Host added successfully",
-                "content": {"application/json": {"example": {"Status": "ADDED"}}},
-            },
-            400: {
-                "description": "Host already exists",
-                "content": {"application/json": {"example": {"detail": "This host is already in db. Use PUT to update existing host."}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.",
-                "content": {"application/json": {"example": {"no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."}}}},
-            },
+        200: {
+            "description": "Host added successfully",
+            "content": {"application/json": {"example": {"Status": "ADDED"}}},
+        },
+        400: {
+            "description": "Host already exists",
+            "content": {"application/json": {"example": {"detail": "This host is already in db. Use PUT to update existing host."}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.",
+            "content": {"application/json": {"example": {"no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."}}}},
         },
         **DEFAULT_RESPONSES,
     },
@@ -272,19 +270,17 @@ async def addhost(
     description=("Updates an existing host in the database. THIS IS INTERNAL API CALL FOR AGENTS TO UPDATE HOSTS."),
     tags=["Hosts"],
     responses={
-        **{
-            200: {
-                "description": "Host updated successfully",
-                "content": {"application/json": {"example": {"status": "UPDATED"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Host does not exist in the database.",
-                "content": {
-                    "application/json": {
-                        "example": {"no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."}},
-                        "host_not_found": {"detail": "Host <hostname> does not exist in the database."},
-                    }
-                },
+        200: {
+            "description": "Host updated successfully",
+            "content": {"application/json": {"example": {"status": "UPDATED"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Host does not exist in the database.",
+            "content": {
+                "application/json": {
+                    "example": {"no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."}},
+                    "host_not_found": {"detail": "Host <hostname> does not exist in the database."},
+                }
             },
         },
         **DEFAULT_RESPONSES,
@@ -338,21 +334,19 @@ async def updatehost(
     description=("Deletes an existing host from the database."),
     tags=["Hosts"],
     responses={
-        **{
-            200: {
-                "description": "Host deleted successfully",
-                "content": {"application/json": {"example": {"status": "DELETED"}}},
-            },
-            404: {
-                "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Host does not exist in the database.",
-                "content": {
-                    "application/json": {
-                        "example": {
-                            "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
-                            "host_not_found": {"detail": "This host is not in db. Why to delete non-existing host?"},
-                        }
+        200: {
+            "description": "Host deleted successfully",
+            "content": {"application/json": {"example": {"status": "DELETED"}}},
+        },
+        404: {
+            "description": "Not Found. Possible Reasons:\n - No sites configured in the system.\n - Host does not exist in the database.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "no_sites": {"detail": "Site <sitename> is not configured in the system. Please check the request and configuration."},
+                        "host_not_found": {"detail": "This host is not in db. Why to delete non-existing host?"},
                     }
-                },
+                }
             },
         },
         **DEFAULT_RESPONSES,

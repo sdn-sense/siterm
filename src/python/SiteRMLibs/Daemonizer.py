@@ -24,6 +24,7 @@ from SiteRMLibs.CustomExceptions import (
     HTTPServerNotReady,
     NoOptionError,
     NoSectionError,
+    NotSupportedArgument,
     ServiceWarning,
     exceptionCodes,
 )
@@ -124,7 +125,7 @@ def validateArgs(inargs):
     """Validate arguments."""
     # Check port
     if inargs.action not in ["start", "stop", "status", "restart"]:
-        raise Exception(f"Action '{inargs.action}' not supported. Supported actions: start, stop, status, restart")
+        raise NotSupportedArgument(f"Action '{inargs.action}' not supported. Supported actions: start, stop, status, restart")
 
 
 class DBBackend:
@@ -161,7 +162,7 @@ class DBBackend:
                 "exccode": kwargs.get("exccode", -100),
                 "exccodes": kwargs.get("exccodes", []),
             }
-            dbobj = getVal(self.dbI, **{"sitename": kwargs.get("sitename", "UNSET")})
+            dbobj = getVal(self.dbI, sitename=kwargs.get("sitename", "UNSET"))
             services = dbobj.get(
                 "servicestates",
                 search=[
@@ -174,9 +175,9 @@ class DBBackend:
             else:
                 dbOut["id"] = services[0]["id"]
                 dbobj.update("servicestates", [dbOut])
-        except Exception:
+        except Exception:  # noqa: BLE001
             excType, excValue = sys.exc_info()[:2]
-            print(f"Error details in reportServiceStatus. ErrorType: {str(excType.__name__)}, ErrMsg: {excValue}")
+            print(f"Error details in reportServiceStatus. ErrorType: {excType.__name__!s}, ErrMsg: {excValue}")
             reported = False
         return reported
 
@@ -203,9 +204,9 @@ class DBBackend:
                 data=dic,
                 useragent="Daemonizer",
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             excType, excValue = sys.exc_info()[:2]
-            print(f"Error details in pubStateRemote. ErrorType: {str(excType.__name__)}, ErrMsg: {excValue}")
+            print(f"Error details in pubStateRemote. ErrorType: {excType.__name__!s}, ErrMsg: {excValue}")
             print(f"Full traceback: {traceback.format_exc()}")
 
     def _autoRefreshDB(self, **kwargs):
@@ -213,7 +214,7 @@ class DBBackend:
         search = [["hostname", "default"], ["servicename", self.component]]
         if self.component == "ConfigFetcher":
             search = [["hostname", "default"]]
-        dbobj = getVal(self.dbI, **{"sitename": kwargs.get("sitename", "UNSET")})
+        dbobj = getVal(self.dbI, sitename=kwargs.get("sitename", "UNSET"))
         actions = dbobj.get("serviceaction", search=search)
         if actions:
             # Config Fetcher is not allowed to delete other services refresh.
@@ -265,10 +266,10 @@ class DBBackend:
                     useragent="Daemonizer",
                 )
                 refresh = True
-        except Exception:
+        except Exception:  # noqa: BLE001
             exc = traceback.format_exc()
             excType, excValue = sys.exc_info()[:2]
-            print(f"Error details in _autoRefreshAPI. ErrorType: {str(excType.__name__)}, ErrMsg: {excValue}")
+            print(f"Error details in _autoRefreshAPI. ErrorType: {excType.__name__!s}, ErrMsg: {excValue}")
             print(f"Traceback details: {exc}")
         return refresh
 
@@ -362,7 +363,7 @@ class Daemon(DBBackend):
                 self.logger.info("Database init/upgrade started at:")
                 with open(f"{getTempDir()}/siterm-mariadb-init", "r", encoding="utf-8") as fd:
                     self.logger.info(fd.read())
-            except IOError:
+            except OSError:
                 pass
             self.logger.info("Database not ready. See details above. If continuous, check the mariadb and mariadb_init process.")
             retval = False
@@ -453,7 +454,7 @@ class Daemon(DBBackend):
                 os.makedirs(directory)
             with open(self.pidfile, "r", encoding="utf-8") as fd:
                 pid = int(fd.read().strip())
-        except IOError:
+        except OSError:
             pid = None
 
         if pid:
@@ -491,7 +492,7 @@ class Daemon(DBBackend):
         try:
             with open(self.pidfile, "r", encoding="utf-8") as fd:
                 pid = int(fd.read().strip())
-        except IOError:
+        except OSError:
             pid = None
 
         if not pid:
@@ -523,7 +524,7 @@ class Daemon(DBBackend):
                 sys.exit(1)
             print(f"PID lock present, but process not running. Remove lock file {self.pidfile}")
             sys.exit(1)
-        except IOError:
+        except OSError:
             print(f"Is application running? No Lock file {self.pidfile}")
             sys.exit(1)
 
@@ -622,9 +623,9 @@ class Daemon(DBBackend):
                 refresh = self._autoRefreshDB(**kwargs) or refresh
             elif self.config:
                 refresh = self._autoRefreshAPI(**kwargs) or refresh
-        except Exception:
+        except Exception:  # noqa: BLE001
             excType, excValue = sys.exc_info()[:2]
-            print(f"Error details in autoRefreshDB. ErrorType: {str(excType.__name__)}, ErrMsg: {excValue}")
+            print(f"Error details in autoRefreshDB. ErrorType: {excType.__name__!s}, ErrMsg: {excValue}")
             print(f"Full traceback: {traceback.format_exc()}")
             return refresh
         return refresh
@@ -634,9 +635,7 @@ class Daemon(DBBackend):
         self.startreadyloop()
         if self.inargs.onetimerun and self.runCount == 0:
             return True
-        if self.inargs.onetimerun and self.runCount > 0:
-            return False
-        return True
+        return not (self.inargs.onetimerun and self.runCount > 0)
 
     def _handleHTTPNotReady(self, sitename, stwork, ex, exc):
         """Handle a worker HTTPServerNotReady.
@@ -668,9 +667,7 @@ class Daemon(DBBackend):
 
     def timeToExit(self):
         """Return True if it is time to exit."""
-        if self.totalRuntime > 0 and self.totalRuntime <= int(getUTCnow()):
-            return True
-        return False
+        return bool(self.totalRuntime > 0 and self.totalRuntime <= int(getUTCnow()))
 
     def refreshThreads(self):
         """Refresh threads"""
@@ -689,7 +686,7 @@ class Daemon(DBBackend):
                 self.logger.critical(f"Exception!!! Error code: {code}. Traceback details: {exc}, Caught Exception: {ex}")
                 time.sleep(self.sleepTimers["failure"])
                 self._refreshConfigAfterFailure()
-            except Exception as ex:
+            except Exception as ex:  # noqa: BLE001
                 exc = traceback.format_exc()
                 code = exceptionCodes([type(ex)])[0]
                 self.logger.critical(f"Exception!!! Error code: {code}. Error details: {ex}. Traceback details: {exc}")
@@ -727,7 +724,7 @@ class Daemon(DBBackend):
             try:
                 for sitename, rthread in list(self.runThreads.items()):
                     stwork = int(getUTCnow())
-                    refresh = self.autoRefreshDB(**{"sitename": sitename})
+                    refresh = self.autoRefreshDB(sitename=sitename)
                     self.logger.debug("Start worker for %s site", sitename)
                     try:
                         self.preRunThread(sitename, rthread)
@@ -748,7 +745,7 @@ class Daemon(DBBackend):
                         exc = traceback.format_exc()
                         if self._handleHTTPNotReady(sitename, stwork, ex, exc):
                             hadFailure = True
-                    except Exception as ex:
+                    except Exception as ex:  # noqa: BLE001
                         hadFailure = True
                         self.reporter("FAILED", sitename, stwork, str(ex), excType=type(ex))
                         exc = traceback.format_exc()

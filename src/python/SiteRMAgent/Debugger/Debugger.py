@@ -84,7 +84,7 @@ class Debugger(DebugService):
     """Debugger main process"""
 
     def __init__(self, config, sitename):
-        super(Debugger, self).__init__(config, sitename)
+        super().__init__(config, sitename)
         self.config = config if config else getGitConfig()
         self.logger = getLoggingObject(config=self.config, service="Debugger")
         fullURL = getFullUrl(self.config)
@@ -163,7 +163,7 @@ class Debugger(DebugService):
         """Get data from FE."""
         out = self.reqHandler.makeHttpCall("GET", url, useragent="Debugger")
         if out[1] != 200:
-            msg = f"Received a failure getting information from Site Frontend {str(out)}"
+            msg = f"Received a failure getting information from Site Frontend {out!s}"
             self.logger.critical(msg)
             raise FailedGetDataFromFE(msg)
         return evaldict(out[0])

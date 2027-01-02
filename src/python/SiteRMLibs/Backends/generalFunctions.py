@@ -11,16 +11,18 @@ Date: 2021/12/01
 
 import copy
 
+from SiteRMLibs.CustomExceptions import ConfigException
+
 
 def checkConfig(config, site):
     """Get info from config and ensure all params correct."""
     if not config.has_section(site):
         msg = f"SiteName {site} is not defined"
-        raise Exception(msg)
+        raise ConfigException(msg)
     for key in ["plugin", "switch"]:
         if not config.has_option(site, key):
             msg = f"Option {key} is not defined in Site Config. Return"
-            raise Exception(msg)
+            raise ConfigException(msg)
 
 
 def cleanupEmpty(output):

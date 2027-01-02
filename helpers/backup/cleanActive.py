@@ -10,7 +10,7 @@ from SiteRMLibs.MainUtilities import evaldict, getUTCnow, getVal
 
 def cleanup(sitename):
     """Clean ALL Active Deltas"""
-    dbI = getVal(getDBConn("CleanUp"), **{"sitename": sitename})
+    dbI = getVal(getDBConn("CleanUp"), sitename=sitename)
     activeDeltas = dbI.get("activeDeltas")
     action = "insert"
     print("=" * 100)

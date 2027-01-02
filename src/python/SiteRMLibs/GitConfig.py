@@ -15,7 +15,7 @@ import shutil
 import traceback
 
 from git import InvalidGitRepositoryError, NoSuchPathError, Repo
-from SiteRMLibs.CustomExceptions import NoOptionError, NoSectionError
+from SiteRMLibs.CustomExceptions import ConfigException, NoOptionError, NoSectionError
 from SiteRMLibs.MainUtilities import (
     generateMD5,
     getHostname,
@@ -54,11 +54,11 @@ class GitConfig:
         if not filepath:
             if optional:
                 return {}
-            raise Exception(f"{description} is not configured.")
+            raise ConfigException(f"{description} is not configured.")
         if not os.path.exists(filepath):
             if optional:
                 return {}
-            raise Exception(f"{description} file {filepath} does not exist.")
+            raise ConfigException(f"{description} file {filepath} does not exist.")
         with open(filepath, "r", encoding="utf-8") as fd:
             return yload(fd) or {}
 
@@ -78,15 +78,15 @@ class GitConfig:
                 shutil.rmtree(self.cachedir)
             os.makedirs(self.cachedir, exist_ok=True)
             repo = Repo.clone_from(gitrepourl, self.cachedir)
-        except Exception as ex:
+        except Exception:
             print(f"Full traceback: {traceback.format_exc()}")
-            raise ex
+            raise
 
         branch = self.config["GIT_BRANCH"]
 
         try:
             repo.git.checkout(branch)
-        except Exception:
+        except Exception:  # noqa: BLE001
             print(f"Full traceback: {traceback.format_exc()}")
             repo.git.checkout("-b", branch, f"origin/{branch}")
         repo.git.pull("origin", branch)
@@ -103,17 +103,17 @@ class GitConfig:
                 # Check if it is optional or not;
                 if not requirement["optional"]:
                     print(f"Configuration /etc/siterm.yaml missing non optional config parameter {key}")
-                    raise Exception(f"Configuration /etc/siterm.yaml missing non optional config parameter {key}")
+                    raise ConfigException(f"Configuration /etc/siterm.yaml missing non optional config parameter {key}")
                 self.config[key] = requirement["default"]
         if self.config["MAIN_CONFIG_FILE"] and self.config["MAPPING_TYPE"] not in ["", "FE", "Agent"]:
-            raise Exception("MAPPING_TYPE must be one of FE or Agent when MAIN_CONFIG_FILE is configured.")
+            raise ConfigException("MAPPING_TYPE must be one of FE or Agent when MAIN_CONFIG_FILE is configured.")
 
     def _getGitMapping(self):
         """Get Site mapping from Local Git Repository."""
         # Based on site, get mapping.yaml file
         mappingFile = f"{self.cachedir}/{self.config['SITENAME']}/mapping.yaml"
         if not os.path.exists(mappingFile):
-            raise Exception(f"Mapping file {mappingFile} does not exist.")
+            raise ConfigException(f"Mapping file {mappingFile} does not exist.")
         with open(mappingFile, "r", encoding="utf-8") as fd:
             mapping = yload(fd)
         return mapping
@@ -122,10 +122,10 @@ class GitConfig:
         """Get Agent configuration from Local Git Repository."""
         mappings = self._getGitMapping()
         if self.config["MD5"] not in mappings:
-            raise Exception(f"MD5 {self.config['MD5']} not found in mappings.")
+            raise ConfigException(f"MD5 {self.config['MD5']} not found in mappings.")
         agentConfFile = f"{self.cachedir}/{self.config['SITENAME']}/{mappings[self.config['MD5']]['config']}/main.yaml"
         if not os.path.exists(agentConfFile):
-            raise Exception(f"Agent configuration file {agentConfFile} does not exist.")
+            raise ConfigException(f"Agent configuration file {agentConfFile} does not exist.")
         with open(agentConfFile, "r", encoding="utf-8") as fd:
             agentConfig = yload(fd)
         return agentConfig
@@ -134,10 +134,10 @@ class GitConfig:
         """Get Frontend configuration from Local Git Repository."""
         mappings = self._getGitMapping()
         if self.config["MD5"] not in mappings:
-            raise Exception(f"MD5 {self.config['MD5']} not found in mappings.")
+            raise ConfigException(f"MD5 {self.config['MD5']} not found in mappings.")
         frontendConfFile = f"{self.cachedir}/{self.config['SITENAME']}/{mappings[self.config['MD5']]['config']}/main.yaml"
         if not os.path.exists(frontendConfFile):
-            raise Exception(f"Frontend configuration file {frontendConfFile} does not exist.")
+            raise ConfigException(f"Frontend configuration file {frontendConfFile} does not exist.")
         with open(frontendConfFile, "r", encoding="utf-8") as fd:
             frontendConfig = yload(fd)
         return frontendConfig
@@ -146,10 +146,10 @@ class GitConfig:
         """Get Frontend authentication configuration from Local Git Repository."""
         mappings = self._getGitMapping()
         if self.config["MD5"] not in mappings:
-            raise Exception(f"MD5 {self.config['MD5']} not found in mappings.")
+            raise ConfigException(f"MD5 {self.config['MD5']} not found in mappings.")
         frontendAuthFile = f"{self.cachedir}/{self.config['SITENAME']}/{mappings[self.config['MD5']]['config']}/auth.yaml"
         if not os.path.exists(frontendAuthFile):
-            raise Exception(f"Frontend authentication file {frontendAuthFile} does not exist.")
+            raise ConfigException(f"Frontend authentication file {frontendAuthFile} does not exist.")
         with open(frontendAuthFile, "r", encoding="utf-8") as fd:
             frontendAuth = yload(fd)
         return frontendAuth
@@ -158,7 +158,7 @@ class GitConfig:
         """Get Frontend authentication refresh configuration from Local Git Repository."""
         mappings = self._getGitMapping()
         if self.config["MD5"] not in mappings:
-            raise Exception(f"MD5 {self.config['MD5']} not found in mappings.")
+            raise ConfigException(f"MD5 {self.config['MD5']} not found in mappings.")
         frontendAuthReFile = f"{self.cachedir}/{self.config['SITENAME']}/{mappings[self.config['MD5']]['config']}/auth-re.yaml"
         if os.path.exists(frontendAuthReFile):
             with open(frontendAuthReFile, "r", encoding="utf-8") as fd:
@@ -209,9 +209,9 @@ class GitConfig:
         """Get site name from config."""
         sitename = self.config.get("MAIN", {}).get("general", {}).get("sitename", "")
         if not sitename:
-            raise Exception("Sitename is not configured in configuration.")
+            raise ConfigException("Sitename is not configured in configuration.")
         if sitename not in self.config["MAIN"]:
-            raise Exception(f"Site {sitename} is not available in configuration. Will not start services")
+            raise ConfigException(f"Site {sitename} is not available in configuration. Will not start services")
         return sitename
 
     def __addSiteDefaults(self, defaults):
@@ -327,9 +327,8 @@ class GitConfig:
             # Need to loop as it is range;
             # In case second val is bigger than 1st - raise Exception
             if int(tmpvals[0]) >= int(tmpvals[1]):
-                raise Exception(f"Configuration Error. Vlan Range equal or lower. Vals: {tmpvals}")
-            for i in range(int(tmpvals[0]), int(tmpvals[1]) + 1):
-                retVals.append(i)
+                raise ConfigException(f"Configuration Error. Vlan Range equal or lower. Vals: {tmpvals}")
+            retVals.extend(range(int(tmpvals[0]), int(tmpvals[1]) + 1))
         else:
             retVals.append(int(tmpvals[0]))
         return retVals
@@ -683,7 +682,7 @@ class GitConfig:
             if self.config["MD5"] not in list(self.config["MAPPING"].keys()):
                 msg = f"Configuration is not available for this MD5 {self.config['MD5']} tag in GIT REPO {self.config['GIT_REPO']}"
                 print(msg)
-                raise Exception(msg)
+                raise ConfigException(msg)
             self.config["MAPPING"] = copy.deepcopy(self.config["MAPPING"][self.config["MD5"]])
         self.getGitFEConfig()
         self.getGitAgentConfig()
@@ -706,10 +705,10 @@ class GitConfig:
                     return default
                 raise NoOptionError(f"{subkey} is not available under {key} section in configuration.")
             return self.config["MAIN"].get(key, {}).get(subkey, {})
-        except AttributeError as ex:
+        except AttributeError:
             if default is not None:
                 return default
-            raise ex
+            raise
 
     def getraw(self, key):
         """Get RAW DICT of key"""
@@ -728,17 +727,13 @@ class GitConfig:
 
     def has_section(self, key):
         """Check if section available"""
-        if self.config["MAIN"].get(key, {}):
-            return True
-        return False
+        return bool(self.config["MAIN"].get(key, {}))
 
     def has_option(self, key, subkey):
         """Check if option available"""
         if not self.config["MAIN"].get(key, {}):
             return False
-        if subkey in self.config["MAIN"][key]:
-            return True
-        return False
+        return subkey in self.config["MAIN"][key]
 
 
 def getGitConfig():
