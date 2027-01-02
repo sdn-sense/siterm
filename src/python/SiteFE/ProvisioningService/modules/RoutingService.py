@@ -19,7 +19,8 @@ def dictCompare(inDict, oldDict):
     """Compare dict and set any remaining items
     from current ansible yaml as absent in new one if
     it's status is present.
-    Return True if there is a difference, False if not"""
+    Return True if there is a difference, False if not
+    """
     # If equal - return
     eqval = False
     if inDict == oldDict:
@@ -44,7 +45,8 @@ def dictCompare(inDict, oldDict):
 class RoutingService:
     """Routing Service Class. Adds all activeDelta params,
     compares with running active config, make things absent if they
-    are not existing anymore"""
+    are not existing anymore
+    """
 
     # pylint: disable=E1101,W0201,W0235
     def __init__(self):

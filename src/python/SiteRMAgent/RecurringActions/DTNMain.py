@@ -42,7 +42,8 @@ COMPONENT = "RecurringAction"
 
 class RecurringAction:
     """Provisioning service communicates with Local controllers and applies
-    network changes."""
+    network changes.
+    """
 
     def __init__(self, config, sitename):
         self.config = config if config else getGitConfig()

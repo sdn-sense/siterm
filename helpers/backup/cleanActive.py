@@ -14,7 +14,7 @@ def cleanup(sitename):
     activeDeltas = dbI.get("activeDeltas")
     action = "insert"
     print("=" * 100)
-    print("    Will delete the following active deltas from %s RM" % sitename)
+    print(f"    Will delete the following active deltas from {sitename} RM")
     if activeDeltas:
         activeDeltas = activeDeltas[0]
         activeDeltas["output"] = evaldict(activeDeltas["output"])

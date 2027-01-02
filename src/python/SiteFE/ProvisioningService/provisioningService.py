@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# pylint: disable=W0212
 # pylint: disable=line-too-long
 """Provisioning service is provision everything on the switches;
 Title                   : siterm
@@ -105,7 +104,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
 
     def applyConfig(self, raiseExc=True, hosts=None, subitem=""):
         """Apply yaml config on Switch"""
-        ansOut, failures = self.switch.plugin._applyNewConfig(hosts, subitem)
+        ansOut, failures = self.switch.plugin.applyNewConfig(hosts, subitem)
         if not ansOut:
             self.logger.debug("Ansible output is empty for applyConfig")
             return
@@ -224,8 +223,8 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
         # or container was restarted
         if not self.yamlconfuuid.get(acttype, {}).get(uuid, {}).get(swname, {}).get(key, {}):
             return
-        inventory = self.switch.plugin._getInventoryInfo([swname])
-        self.switch.plugin._writeInventoryInfo(inventory, "_singleapply")
+        inventory = self.switch.plugin.getInventoryInfo([swname])
+        self.switch.plugin.writeInventoryInfo(inventory, "_singleapply")
         # Get host configuration;
         curActiveConf = self.switch.plugin.getHostConfig(swname)
         # Delete 2 items as we will need everything else
@@ -250,7 +249,7 @@ class ProvisioningService(RoutingService, VirtualSwitchingService, QualityOfServ
         # Write curActiveConf to single apply dir
         self.logger.info(f"Apply configuration for {uuid}, {swname}, {key}, {acttype}")
         self.logger.info(f"{curActiveConf[key]}")
-        self.switch.plugin._writeHostConfig(swname, curActiveConf, "_singleapply")
+        self.switch.plugin.writeHostConfig(swname, curActiveConf, "_singleapply")
         try:
             self.applyConfig(raiseExc, [swname], "_singleapply")
             networkstate = "ok"

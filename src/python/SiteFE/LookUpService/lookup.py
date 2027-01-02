@@ -92,7 +92,8 @@ class MultiWorker:
     def _setFirstRunMarker(self, sitename, device):
         """Drop a marker telling a freshly started SwitchWorker to clear it once
         it has pulled data from the device. Written before the worker starts so
-        there is no race with its first loop iteration."""
+        there is no race with its first loop iteration.
+        """
         fname = self._firstRunMarker(sitename, device)
         try:
             with open(fname, "w", encoding="utf-8") as fd:
@@ -103,7 +104,8 @@ class MultiWorker:
     def _waitForSwitchData(self, sitename, devices):
         """Wait until every started SwitchWorker has cleared its first-run marker
         (i.e. fetched data from the switch). Bounded by firstRunWaitTimeout so a
-        dead device cannot block the LookUpService forever."""
+        dead device cannot block the LookUpService forever.
+        """
         deadline = getUTCnow() + self.firstRunWaitTimeout
         pending = list(devices)
         while pending and getUTCnow() < deadline:
@@ -275,7 +277,7 @@ class LookUpService(SwitchInfo, NodeInfo, DeltaInfo, RDFHelper, BWService, Timin
     def saveModel(self, saveName):
         """Save Model as N-Triples and return the serialized content."""
         serialized = self.newGraph.serialize(format="ntriples")
-        with open(saveName, "w", encoding="utf-8") as fd:
+        with open(saveName, "w", encoding="utf-8") as fd:  # skipcq: PTC-W6004
             fd.write(serialized)
         return serialized
 

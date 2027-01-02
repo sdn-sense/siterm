@@ -118,6 +118,7 @@ class StateMachine:
         for delta in dbObj.get("deltas", search=[["state", "committing"]]):
             self.stateChangerDelta(dbObj, "committed", **delta)
             self.modelstatechanger(dbObj, "add", **delta)
+        return None
 
     def committed(self, dbObj):
         """Committed state Check."""

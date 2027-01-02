@@ -352,7 +352,8 @@ class Switch(Node):
 
     def _mergeYamlAndSwitch(self, switch):
         """Merge yaml and Switch Info. Yaml info overwrites
-        any parameter in switch  configuration."""
+        any parameter in switch  configuration.
+        """
         ports, defVlans, portsIgn = getConfigParams(self.config, switch, self)
         if switch not in self.switches["output"]:
             return
@@ -377,10 +378,9 @@ class Switch(Node):
                 self._delPortFromOut(switch, port)
                 continue
             # Exclude non-operational ports/port-channels from the model
-            if port not in vlans and not port.lower().startswith("vlan"):
-                if not self._checkPortOperStatus(switch, port, tmpData):
-                    self._delPortFromOut(switch, port)
-                    continue
+            if port not in vlans and not port.lower().startswith("vlan") and not self._checkPortOperStatus(switch, port, tmpData):
+                self._delPortFromOut(switch, port)
+                continue
             # Do check for port Members
             self._checkPortChannel(switch, port, tmpData)
             if port in vlans:
@@ -420,7 +420,7 @@ class Switch(Node):
 
     def getinfoNew(self, hosts=None):
         """Get information from network devices."""
-        out, err = self.plugin._getFacts(hosts)
+        out, err = self.plugin.getFacts(hosts)
         if err:
             self._insertErrToDB(err)
             raise Exception(f"Failed ANSIBLE Runtime. See Error {str(err)}")

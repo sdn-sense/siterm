@@ -139,7 +139,7 @@ def getactionkeys(config, action):
             },
             "ip": {
                 "description": "IP address to bind the server to. Default is all interfaces",
-                "default": "0.0.0.0",
+                "default": "0.0.0.0",  # skipcq: BAN-B104
                 "required": False,
             },
             "onetime": {
@@ -161,7 +161,7 @@ def getactionkeys(config, action):
             },
             "ip": {
                 "description": "IP address of the Iperf server",
-                "default": "0.0.0.0",
+                "default": "0.0.0.0",  # skipcq: BAN-B104
                 "required": True,
             },
             "streams": {
@@ -183,7 +183,7 @@ def getactionkeys(config, action):
             },
             "ip": {
                 "description": "IP address to bind the server to. Default is all interfaces",
-                "default": "0.0.0.0",
+                "default": "0.0.0.0",  # skipcq: BAN-B104
                 "required": True,
             },
         },
@@ -200,7 +200,7 @@ def getactionkeys(config, action):
             },
             "ip": {
                 "description": "IP address of the ethr server",
-                "default": "0.0.0.0",
+                "default": "0.0.0.0",  # skipcq: BAN-B104
                 "required": True,
             },
         },
@@ -216,7 +216,10 @@ def getactionkeys(config, action):
                 "required": not defaults.get("defaults", {}).get("port", None),
             },
             "onetime": {
-                "description": "One-time flag. If set, the server will only run for one test and then stop. If server finishes earlier than runtime parameter, fdt process will not be restarted and task will finish.",
+                "description": (
+                    "One-time flag. If set, the server will only run for one test and then stop. If server finishes earlier than runtime parameter, fdt process will not "
+                    "be restarted and task will finish."
+                ),
                 "default": defaults.get("defaults", {}).get("onetime", None),
                 "required": not defaults.get("defaults", {}).get("onetime", None),
             },

@@ -296,9 +296,8 @@ class PolicyService(RDFHelper, Timing, BWService):
                     foundItems.append(oIn)
             else:
                 foundItems.append(oIn)
-        if not allowMultiple:
-            if len(foundItems) > 1:
-                raise Exception(f"Search returned multiple entries. Not Supported. Out: {foundItems}")
+        if not allowMultiple and len(foundItems) > 1:
+            raise Exception(f"Search returned multiple entries. Not Supported. Out: {foundItems}")
         return foundItems
 
     def getHasNetworkStatus(self, gIn, connectionID, connOut):

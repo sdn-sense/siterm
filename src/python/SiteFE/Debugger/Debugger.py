@@ -68,7 +68,7 @@ class Debugger(DebugService):
         return self.dbI.get("debugrequests", orderby=["updatedate", "DESC"], search=search, limit=50)
 
     def updateDebugWorker(self, **kwargs):
-        "Update hostname/workername for debug request"
+        """Update hostname/workername for debug request"""
         out = {
             "id": kwargs["id"],
             "state": kwargs["state"],

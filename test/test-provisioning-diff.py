@@ -55,7 +55,7 @@ def _prov():
     obj = ProvisioningService.__new__(ProvisioningService)
     obj.logger = mock.MagicMock()
     obj.switch = mock.MagicMock()
-    obj.switch.plugin._applyNewConfig.return_value = (None, None)
+    obj.switch.plugin.applyNewConfig.return_value = (None, None)
     obj.switch.getAnsibleParams.return_value = {}
     obj.switch.getSystemValidPortName.side_effect = lambda port: port
     obj.dbI = mock.MagicMock()
@@ -301,7 +301,7 @@ class ApplyIndvConfigTest(unittest.TestCase):
         vlan = {"state": "present", "vlanid": 3610, "name": "Vlan3610", "tagged_members": {"Eth1": "present"}}
         obj.yamlconfuuid = {"vsw": {"u1": {"sw1": {"interface": {"Vlan3610": vlan}}}}}
         obj.applyIndvConfig("sw1", "u1", "interface", "vsw")
-        written = obj.switch.plugin._writeHostConfig.call_args[0][1]
+        written = obj.switch.plugin.writeHostConfig.call_args[0][1]
         self.assertEqual(written["interface"], {"Vlan3610": vlan})
         self.assertIn("ansparams", written)
         row = obj.dbI.insert.call_args[0][1][0]
@@ -314,7 +314,7 @@ class ApplyIndvConfigTest(unittest.TestCase):
         bgp = {"state": "present", "neighbor": {"ipv6": {"2001:db8:0:0:0:0:0:1": {"state": "present", "remote_asn": 65001}}}}
         obj.yamlconfuuid = {"rst": {RSTURN: {"sw1": {"sense_bgp": bgp}}}}
         obj.applyIndvConfig("sw1", RSTURN, "sense_bgp", "rst")
-        written = obj.switch.plugin._writeHostConfig.call_args[0][1]
+        written = obj.switch.plugin.writeHostConfig.call_args[0][1]
         self.assertEqual(written["sense_bgp"]["groupName"], "287df8cb-0c4b-4a8d-9a35-36a9d5a6c0bb")
         self.assertEqual(written["sense_bgp"]["state"], "present")
 

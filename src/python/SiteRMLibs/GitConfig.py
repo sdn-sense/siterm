@@ -48,7 +48,8 @@ class GitConfig:
         """Return True when local configuration files should be used instead of Git."""
         return bool(self.config.get("MAIN_CONFIG_FILE"))
 
-    def _getYamlFile(self, filepath, description, optional=False):
+    @staticmethod
+    def _getYamlFile(filepath, description, optional=False):
         """Load YAML configuration from a local file."""
         if not filepath:
             if optional:

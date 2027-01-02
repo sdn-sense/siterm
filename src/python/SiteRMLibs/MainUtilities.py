@@ -1,5 +1,5 @@
-# pylint: disable=unknown-option-value,line-too-long,too-many-lines
 #!/usr/bin/env python3
+# pylint: disable=unknown-option-value,line-too-long,too-many-lines
 """Everything goes here when they do not fit anywhere else.
 
 Authors:
@@ -275,7 +275,7 @@ def jsondumps(inputDict):
 def readFile(fileName):
     """Read all file lines to a list and rstrips the ending."""
     try:
-        with open(fileName, "r", encoding="utf-8") as fd:
+        with open(fileName, "r", encoding="utf-8") as fd:  # skipcq: PTC-W6004
             content = fd.readlines()
         content = [x.rstrip() for x in content]
         return content
@@ -298,11 +298,11 @@ def externalCommandStdOutErr(command, stdout, stderr):
     """Execute External Commands and return stdout and stderr."""
     command = shlex.split(str(command))
     with (
-        open(stdout, "w", encoding="utf-8") as outFD,
+        open(stdout, "w", encoding="utf-8") as outFD,  # skipcq: PTC-W6004
         open(stderr, "w", encoding="utf-8") as errFD,
+        subprocess.Popen(command, stdout=outFD, stderr=errFD, text=True) as proc,
     ):
-        with subprocess.Popen(command, stdout=outFD, stderr=errFD, text=True) as proc:
-            return proc.communicate()
+        return proc.communicate()
 
 
 def execute(command, logger, raiseError=True):
@@ -327,7 +327,7 @@ def getTempDir():
     if _TEMP_DIR_CACHE.get("path"):
         return _TEMP_DIR_CACHE["path"]
     candidates = [os.environ[var] for var in ("TMPDIR", "TEMP", "TMP") if os.environ.get(var)]
-    candidates += ["/tmp", "/var/tmp", "/usr/tmp", os.path.join(os.getcwd(), ".siterm-tmp")]
+    candidates += ["/tmp", "/var/tmp", "/usr/tmp", os.path.join(os.getcwd(), ".siterm-tmp")]  # skipcq: BAN-B108
     for candidate in candidates:
         try:
             os.makedirs(candidate, exist_ok=True)
@@ -516,7 +516,7 @@ def delete(inputObj, delObj):
 
 def generateMD5(inText):
     """Generate MD5 from provided str"""
-    hashObj = hashlib.md5(inText.encode())
+    hashObj = hashlib.md5(inText.encode(), usedforsecurity=False)
     return hashObj.hexdigest()
 
 

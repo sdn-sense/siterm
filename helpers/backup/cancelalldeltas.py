@@ -21,7 +21,7 @@ def deleteAll(sitename, deltaUID=None):
     for delta in dbobj.get("deltas"):
         if deltaUID and delta["uid"] != deltaUID:
             continue
-        print("Cancel %s" % delta["uid"])
+        print(f"Cancel {delta['uid']}")
         STATEMACHINE.stateChangerDelta(dbobj, "remove", **delta)
 
 

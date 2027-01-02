@@ -61,13 +61,13 @@ class Switch:
                     failures = True
         return failures
 
-    def _writeInventoryInfo(self, out, subitem=""):
+    def writeInventoryInfo(self, out, subitem=""):
         """Write Ansible Inventory file (used only in a single apply)"""
         fname = f"{self.config.get('ansible', 'inventory' + subitem)}"
         with open(fname, "w", encoding="utf-8") as fd:
             fd.write(yaml.dump(out))
 
-    def _getInventoryInfo(self, hosts=None, subitem=""):
+    def getInventoryInfo(self, hosts=None, subitem=""):
         """Get Inventory Info. If hosts specified, only return for specific hosts"""
         with open(self.config.get("ansible", "inventory" + subitem), "r", encoding="utf-8") as fd:
             out = yaml.safe_load(fd.read())
@@ -171,7 +171,7 @@ class Switch:
             out = yaml.safe_load(fd.read())
         return out
 
-    def _writeHostConfig(self, host, out, subitem=""):
+    def writeHostConfig(self, host, out, subitem=""):
         """Write Ansible Host config file"""
         fname = f"{self.config.get('ansible', 'inventory_host_vars_dir' + subitem)}/{host}.yaml"
         if not subitem and not os.path.isfile(fname):
@@ -179,7 +179,7 @@ class Switch:
         with open(fname, "w", encoding="utf-8") as fd:
             fd.write(yaml.dump(out))
 
-    def _applyNewConfig(self, hosts=None, subitem="", templateName="applyconfig.yaml"):
+    def applyNewConfig(self, hosts=None, subitem="", templateName="applyconfig.yaml"):
         """Apply new config and run ansible playbook"""
         self.verbosity = 0
         retries = 3
@@ -228,7 +228,7 @@ class Switch:
             self.logger.warning(f"Could not remove ansible facts file {fname}: {ex}")
         return facts
 
-    def _getFacts(self, hosts=None, subitem=""):
+    def getFacts(self, hosts=None, subitem=""):
         """Get All Facts for all Ansible Hosts"""
         self.ansibleErrs = {}
         self._cleanupStaleFactsFiles(self.logger)

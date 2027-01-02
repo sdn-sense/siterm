@@ -45,7 +45,8 @@ def get_path_to_root(appendLocation=None):
 def list_packages(packageDirs=None, recurse=True, ignoreThese=None, pyFiles=False):
     """Take a list of directories and return a list of all packages under those
     directories, Skipping 'CVS', '.svn', 'svn', '.git', '', 'sitermagent.egg-
-    info' files."""
+    info' files.
+    """
     if not packageDirs:
         packageDirs = []
     if not ignoreThese:

@@ -182,7 +182,12 @@ async def getModelInfo(
                             "id": "744bdc40-6c09-11f0-a13b-00000004e9ab",
                             "creationTime": "2025-07-28T23:20:31.000+0000",
                             "href": "http://sense-dev-sdsc.nrp-nautilus.io/api/T2_US_SDSC_DEV/models/744bdc40-6c09-11f0-a13b-00000004e9ab",
-                            "model": "<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://schemas.ogf.org/nml/2013/03/base#Topology> .\n<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://schemas.ogf.org/nml/2013/03/base#hasNode> <urn:ogf:network:nrp-nautilus-dev.io:2025:edgecore_s0> .\n<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://schemas.ogf.org/nml/2013/03/base#hasNode> <urn:ogf:network:nrp-nautilus-dev.io:2025:node-2-6.sdsc.optiputer.net> .\n",
+                            "model": (
+                                "<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://schemas.ogf.org/nml/2013/03/base#Topology> "
+                                ".\n<urn:ogf:network:nrp-nautilus-dev.io:2025> <http://schemas.ogf.org/nml/2013/03/base#hasNode> "
+                                "<urn:ogf:network:nrp-nautilus-dev.io:2025:edgecore_s0> .\n<urn:ogf:network:nrp-nautilus-dev.io:2025> "
+                                "<http://schemas.ogf.org/nml/2013/03/base#hasNode> <urn:ogf:network:nrp-nautilus-dev.io:2025:node-2-6.sdsc.optiputer.net> .\n"
+                            ),
                         }
                     }
                 },

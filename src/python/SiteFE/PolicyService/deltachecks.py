@@ -285,9 +285,8 @@ class ConflictChecker(Timing, BWService):
         out = []
         for _, val in dataIn.items():
             for key1, val1 in val.items():
-                if key1 == "hasLabel" and "value" in val1:
-                    if val1["value"] not in out:
-                        out.append(val1["value"])
+                if key1 == "hasLabel" and "value" in val1 and val1["value"] not in out:
+                    out.append(val1["value"])
         return out
 
     def _getVlanIPs(self, dataIn, bwstats=False):
@@ -411,10 +410,9 @@ class ConflictChecker(Timing, BWService):
     def checkEnd(self, connItems, oldItems):
         """Check if end date is in past"""
         # Olditems is empty for new delta
-        if oldItems:
-            if self.getTimeRanges(connItems) == self.getTimeRanges(oldItems):
-                # If timings did not change, we continue as normal
-                return
+        # If timings did not change, we continue as normal
+        if oldItems and self.getTimeRanges(connItems) == self.getTimeRanges(oldItems):
+            return
         if self.checkIfEnded(connItems):
             self.logger.debug(f"End date is in past for {self.newid}")
             self.logger.debug(f"Connection Items: {connItems}")
@@ -583,7 +581,8 @@ class ConflictChecker(Timing, BWService):
 
         def _rstoverlapwrapper(key, iptype):
             """Check if IP Ranges overlap and catch Exception.
-            True if fail. False if not."""
+            True if fail. False if not.
+            """
             try:
                 self._checkIfIPOverlap(nIPs.get(key, None), oIPs.get(key, None), iptype)
             except OverlapException:

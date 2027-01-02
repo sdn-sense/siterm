@@ -39,7 +39,7 @@ class RapidPingNet(BaseDebugAction):
 
     def applyConfig(self, raiseExc=True, hosts=None, subitem=""):
         """Apply yaml config on Switch (issue Ping Request)"""
-        ansOut, failures = self.switch.plugin._applyNewConfig(hosts, subitem, templateName="ping.yaml")
+        ansOut, failures = self.switch.plugin.applyNewConfig(hosts, subitem, templateName="ping.yaml")
         if not ansOut:
             self.logMessage("Ansible output is empty for ping request")
             return
@@ -74,8 +74,8 @@ class RapidPingNet(BaseDebugAction):
     def main(self):
         """Main RapidPing work. Run RapidPing on switches."""
         swname = self.requestdict["hostname"]
-        inventory = self.switch.plugin._getInventoryInfo([swname])
-        self.switch.plugin._writeInventoryInfo(inventory, "_debug")
+        inventory = self.switch.plugin.getInventoryInfo([swname])
+        self.switch.plugin.writeInventoryInfo(inventory, "_debug")
         curActiveConf = self.switch.plugin.getHostConfig(swname)
         # Pop out configuration (for configuring devices)
         curActiveConf.pop("interface", None)
@@ -87,7 +87,7 @@ class RapidPingNet(BaseDebugAction):
         curActiveConf["ping"] = self._getPingTemplate()
         # Write curActiveConf to single apply dir
         self.logMessage(f"Execute Ping Request for {swname}. Full request: {self.requestdict}")
-        self.switch.plugin._writeHostConfig(swname, curActiveConf, "_debug")
+        self.switch.plugin.writeHostConfig(swname, curActiveConf, "_debug")
         try:
             self.applyConfig(True, [swname], "_debug")
             self.logMessage(f"Ping Request was successful for {swname}.")

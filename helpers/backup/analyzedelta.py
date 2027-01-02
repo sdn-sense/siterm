@@ -47,24 +47,24 @@ def getdeltaAll(sitename, deltaUID):
         pprint.pprint(delta)
         print("Delta times")
         for deltatimes in dbobj.get("states", search=[["deltaid", delta["uid"]]]):
-            print("State: %s Date: %s" % (deltatimes["state"], deltatimes["insertdate"]))
+            print(f"State: {deltatimes['state']} Date: {deltatimes['insertdate']}")
         if delta["deltat"] in ["reduction", "addition"]:
             for hostname in list(delta[delta["deltat"]]["hosts"].keys()):
                 print("-" * 20)
-                print("Host States %s" % hostname)
+                print(f"Host States {hostname}")
                 for hoststate in dbobj.get(
                     "hoststates",
                     search=[["deltaid", delta["uid"]], ["hostname", hostname]],
                 ):
-                    print("Host %s State %s" % (hostname, hoststate["state"]))
-                    print("Insertdate %s UpdateDate %s" % (hoststate["insertdate"], hoststate["updatedate"]))
+                    print(f"Host {hostname} State {hoststate['state']}")
+                    print(f"Insertdate {hoststate['insertdate']} UpdateDate {hoststate['updatedate']}")
                     print("-" * 20)
                     print("Host State History")
                     for hstatehistory in dbobj.get(
                         "hoststateshistory",
                         search=[["deltaid", delta["uid"]], ["hostname", hostname]],
                     ):
-                        print("State: %s, Date: %s" % (hstatehistory["state"], hstatehistory["insertdate"]))
+                        print(f"State: {hstatehistory['state']}, Date: {hstatehistory['insertdate']}")
         toDict = ast.literal_eval(str(delta["content"]))
         jOut = getAllHosts(dbI)
         for key in ["reduction", "addition"]:
@@ -81,7 +81,7 @@ def getdeltaAll(sitename, deltaUID):
                     )
                     tmpFile.write(decodebase64(toDict["content"][key]))
                 tmpFile.close()
-                print("For %s this is delta location %s" % (key, tmpFile.name))
+                print(f"For {key} this is delta location {tmpFile.name}")
             out = policer.parseDeltaRequest(tmpFile.name, jOut)
             if not out:
                 out = policer.parseDeltaRequest(tmpFile.name, jOut, sitename)

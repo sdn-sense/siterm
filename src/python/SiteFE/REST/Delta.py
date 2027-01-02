@@ -497,7 +497,10 @@ async def getDeltas(
                 "content": {"application/json": {"example": {"detail": "Idempotency-Key was already used for a different delta request. Use a new key for a new request."}}},
             },
             504: {
-                "description": "Gateway Timeout. Possible Reasons:\n - Failed to accept delta. Timeout reached and output to accept delta is empty. With an Idempotency-Key, retry with the same key to get the result.",
+                "description": (
+                    "Gateway Timeout. Possible Reasons:\n - Failed to accept delta. Timeout reached and output to accept delta is empty. With an Idempotency-Key, retry "
+                    "with the same key to get the result."
+                ),
                 "content": {"application/json": {"example": {"timeout": {"detail": "Failed to accept delta. Timeout reached and output to accept delta is empty. Please report to site admins."}}}},
             },
         },

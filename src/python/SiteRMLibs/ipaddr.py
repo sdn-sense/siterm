@@ -61,7 +61,7 @@ def getAllSubInterfaces(interface):
     """Get All Sub Interfaces or return same interface if no subinterfaces"""
     slaves = []
     try:
-        with open(f"/sys/class/net/{interface}/bonding/slaves", "r", encoding="utf-8") as f:
+        with open(f"/sys/class/net/{interface}/bonding/slaves", "r", encoding="utf-8") as f:  # skipcq: PTC-W6004
             slaves = f.read().strip().split()
     except FileNotFoundError:
         slaves = [interface]
@@ -171,7 +171,8 @@ def checkoverlap(net1, net2):
 def ipVersion(ipInput, strict=False):
     """Check if IP is valid.
     Input: str
-    Returns: (one of) IPv4, IPv6, Invalid"""
+    Returns: (one of) IPv4, IPv6, Invalid
+    """
     version = -1
     try:
         version = ip_network(ipInput, strict=strict).version

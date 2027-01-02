@@ -36,7 +36,8 @@ class SwitchWorker:
     def _clearFirstRunMarker(self):
         """Remove the first-run marker (if any) once data has been pulled from
         the device, so the LookUpService MultiWorker knows it can proceed
-        instead of waiting on a blind sleep."""
+        instead of waiting on a blind sleep.
+        """
         fname = f"{self.config.get(self.sitename, 'privatedir')}/SwitchWorker/{self.device}.firstrun"
         if os.path.isfile(fname):
             try:

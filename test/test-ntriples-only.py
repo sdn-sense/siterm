@@ -35,9 +35,12 @@ os.environ["DATABASE_URL"] = "sqlite://"
 
 # pylint: disable=wrong-import-position
 from SiteRMLibs.CustomExceptions import NotFoundError
-from SiteRMLibs.DBBackend import dbinterface
-from SiteRMLibs.DBModels import REGISTRY, Base
-from SiteRMLibs.MainUtilities import getFileContentAsJson, parseRDFFile
+from SiteRMLibs.DBBackend import dbinterface  # skipcq: FLK-E402
+from SiteRMLibs.DBModels import REGISTRY, Base  # skipcq: FLK-E402
+from SiteRMLibs.MainUtilities import (  # skipcq: FLK-E402
+    getFileContentAsJson,
+    parseRDFFile,
+)
 
 # REST, LookUpService and PolicyService read the startup config, Git config, auth keys and DB at import; stub those.
 with tempfile.NamedTemporaryFile("w", suffix=".yaml") as _conf:
@@ -59,10 +62,11 @@ SITENAME = "T0_TEST"
 DELTA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "multiple-connections.ntriples")
 
 
-class FormatCase(unittest.TestCase):
+class FormatCase(unittest.TestCase):  # skipcq: PTC-W0046
     """One delta graph written as N-Triples, Turtle and JSON-LD."""
 
     def setUp(self):
+        """Write the delta graph as N-Triples, Turtle and JSON-LD into a temp directory."""
         self.tmp = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(self.tmp.cleanup)
         self.graph = Graph().parse(DELTA_FILE, format="ntriples")
@@ -115,6 +119,7 @@ class ModelEndpointTest(FormatCase):
     """GET /api/{sitename}/models serves N-Triples and rejects other rdfformat values."""
 
     def setUp(self):
+        """Create an SQLite file database holding one N-Triples model."""
         super().setUp()
         # TestClient serves requests from another thread, and each in-memory SQLite connection is a separate empty database.
         with mock.patch.dict(os.environ, {"DATABASE_URL": f"sqlite:///{self.tmp.name}/db.sqlite"}):

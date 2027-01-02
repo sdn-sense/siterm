@@ -40,7 +40,6 @@ class DBCleaner:
             self.dbI.delete_comp("refresh_tokens", "expires_at", "<", timestamp)
         except pymysql.OperationalError as ex:
             self.logger.error(f"Operational error while cleaning refresh_tokens: {ex}")
-            return
 
     def clean(self, dbtable, olderthan):
         """Clean the database"""

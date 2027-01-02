@@ -49,8 +49,8 @@ class HostItem(BaseModel):
     ip: constr(strip_whitespace=True, min_length=1, max_length=45)
 
     class Config:
-        # pylint: disable=missing-class-docstring
-        # Allow extra fields
+        """Allow extra fields."""
+
         extra = "allow"
 
 
@@ -186,8 +186,7 @@ async def gethosts(
             host["hostinfo"] = getFileContentAsJson(host.get("hostinfo", ""))
             out.append(host)
             break
-        else:
-            host.pop("hostinfo", None)
+        host.pop("hostinfo", None)
         out.append(host)
     return APIResponse.genResponse(request, out)
 

@@ -92,7 +92,8 @@ class BGPMonitoring(Timing):
     def _activeBGPPeers(self):
         """Map of host -> set of normalized peer addresses from currently
         active BGP deltas (activeDeltas "rst" map, same fields RoutingService
-        uses to build sense_bgp)."""
+        uses to build sense_bgp).
+        """
         activedeltas = getActiveDeltas(self)
         rst = activedeltas.get("output", {}).get("rst", {})
         peersbyhost = {}
@@ -113,7 +114,8 @@ class BGPMonitoring(Timing):
     @staticmethod
     def _bareIP(addr):
         """Normalized IP with any /mask stripped, so a CIDR value (activeDeltas)
-        and a bare address (device output) compare equal."""
+        and a bare address (device output) compare equal.
+        """
         if not addr:
             return None
         norm = normalizedip(addr)
@@ -164,8 +166,8 @@ class BGPMonitoring(Timing):
 
     def _writeBgpmonInventory(self, hosts):
         """Write inventory + host_vars (with bgp_summary) into the _bgpmon subtree."""
-        inventory = self.switch.plugin._getInventoryInfo(list(hosts.keys()))
-        self.switch.plugin._writeInventoryInfo(inventory, "_bgpmon")
+        inventory = self.switch.plugin.getInventoryInfo(list(hosts.keys()))
+        self.switch.plugin.writeInventoryInfo(inventory, "_bgpmon")
         for host, params in hosts.items():
             hostconfig = self.switch.plugin.getHostConfig(host)
             hostconfig["bgp_summary"] = {
@@ -173,7 +175,7 @@ class BGPMonitoring(Timing):
                 "type": params["type"],
                 "detail": True,
             }
-            self.switch.plugin._writeHostConfig(host, hostconfig, "_bgpmon")
+            self.switch.plugin.writeHostConfig(host, hostconfig, "_bgpmon")
 
     @staticmethod
     def _extractBgpSummary(ansOut, host):
@@ -214,7 +216,8 @@ class BGPMonitoring(Timing):
         """Scan switches with an active BGP delta and refresh their bgpmon
         DB entry. Runs 3x in a row on a BGP peer-set change (one scan per
         Daemonizer tick), hourly, or immediately when a rescan is forced via
-        the REST API, whichever comes first."""
+        the REST API, whichever comes first.
+        """
         activepeers = self._activeBGPPeers()
         changed = self._activeBGPPeersChanged(activepeers)
         now = getUTCnow()
@@ -241,7 +244,7 @@ class BGPMonitoring(Timing):
             self.logger.info(f"[{self.sitename}]: No hosts with an active BGP delta found. Nothing to check.")
             return
         self._writeBgpmonInventory(hosts)
-        ansOut, failures = self.switch.plugin._applyNewConfig(list(hosts.keys()), "_bgpmon", templateName="bgpsummary.yaml")
+        ansOut, failures = self.switch.plugin.applyNewConfig(list(hosts.keys()), "_bgpmon", templateName="bgpsummary.yaml")
         if failures:
             self.logger.warning(f"[{self.sitename}]: Ansible failures during BGP check: {failures}")
             # This service reports OK on its next tick, so hand the device to its SwitchWorker:

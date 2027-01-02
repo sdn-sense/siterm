@@ -669,7 +669,8 @@ async def getactivedeltas(
     "/{sitename}/frontend/qosdata",
     summary="Get QoS Data",
     description=(
-        "Returns QoS statistics for all IPv6 ranges. This includes the maximum throughput for each range based on the configured QoS policies and interface capabilities, usage. Used in calculating QoS parameters for the host."
+        "Returns QoS statistics for all IPv6 ranges. This includes the maximum throughput for each range based on the configured QoS policies and interface "
+        "capabilities, usage. Used in calculating QoS parameters for the host."
     ),
     tags=["Frontend"],
     responses={

@@ -17,7 +17,7 @@ class Warnings:
 
     def __init__(self):
         self.runcount = 0
-        self.warnings = []
+        self.warnings = []  # skipcq: PTC-W0052
         self.warningcodes = []
         self.warningstart = 0
         self.warningscounters = {}

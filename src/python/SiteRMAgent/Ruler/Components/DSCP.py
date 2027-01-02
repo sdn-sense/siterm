@@ -101,7 +101,8 @@ class DSCP:
 
     # ── L2: tc qdisc / filter helpers ─────────────────────────────────────────
 
-    def _has_root_prio(self, dev):
+    @staticmethod
+    def _has_root_prio(dev):
         """Return True if dev already has a root prio qdisc."""
         out, _ = externalCommand(f"tc qdisc show dev {dev}")
         return "qdisc prio" in out and "root" in out

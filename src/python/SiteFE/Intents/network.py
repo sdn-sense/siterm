@@ -60,10 +60,12 @@ def parseVlans(value) -> list[int]:
     out = set()
 
     def _add(lo, hi):
+        """Add lo..hi to out when it is a valid VLAN range."""
         if lo is not None and hi is not None and 1 <= lo <= hi <= MAX_VLAN:
             out.update(range(lo, hi + 1))
 
     def _walk(item, nested=False):
+        """Add the VLANs in item to out; inside a list, a pair of ints is a range."""
         if isinstance(item, bool):
             return
         if isinstance(item, int):
@@ -191,7 +193,8 @@ def _confPort(state: SiteState, switch: str, port: str) -> dict:
 
 def vlanSet(state: SiteState, node: str, port: str) -> frozenset:
     """Return the VLANs configured for a port (cached). An empty range allows nothing here; ConflictChecker skips its check on an empty
-    range, so the resolver is stricter than the checker on purpose."""
+    range, so the resolver is stricter than the checker on purpose.
+    """
     cache = state.cache.setdefault("vlans", {})
     key = (node, port)
     if key not in cache:
@@ -360,6 +363,7 @@ def ipEntries(state: SiteState, start: int, end: int) -> Iterator[tuple[str, Any
     """Yield (host, ip_interface, owner) for addresses in use during start..end; owner is a connection id or 'system'. Delta addresses are already in the windowed connections."""
 
     def _parse(val):
+        """Return val as an ip_interface, or None if it is not an address."""
         try:
             return ipaddress.ip_interface(str(val))
         except ValueError:

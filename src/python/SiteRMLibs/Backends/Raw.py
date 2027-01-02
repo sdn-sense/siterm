@@ -32,15 +32,15 @@ class Switch:
         """Activating state actions."""
         return True
 
-    def getAnsErrors(self, ansOut):
+    def getAnsErrors(self, ansOut):  # skipcq: PTC-W0049
         """Get Ansible errors. Dummy Call for RAW"""
         return
 
-    def _writeInventoryInfo(self, out, subitem=""):
+    def writeInventoryInfo(self, out, subitem=""):  # skipcq: PTC-W0049
         """Write Ansible Inventory file (used only in a single apply)"""
         return
 
-    def _getInventoryInfo(self, hosts=None, subitem=""):
+    def getInventoryInfo(self, hosts=None, subitem=""):  # skipcq: PTC-W0049
         """Get Inventory Info. If hosts specified, only return for specific hosts"""
         return
 
@@ -53,15 +53,16 @@ class Switch:
                 out = yaml.safe_load(fd.read())
         return out
 
-    def _writeHostConfig(self, host, out, subitem=""):
+    def writeHostConfig(self, host, out, subitem=""):
         """It saves locally all configuration.
-        RAW plugin does not apply anything on switches."""
+        RAW plugin does not apply anything on switches.
+        """
         confFName = f"{self.workDir}/{host}.yaml"
         with open(confFName, "w", encoding="utf-8") as fd:
             fd.write(yaml.dump(out))
 
     @staticmethod
-    def _applyNewConfig(hosts=None, subitem=""):
+    def applyNewConfig(hosts=None, subitem=""):
         """RAW Plugin does not apply anything."""
         return {}, {}
 
@@ -74,7 +75,7 @@ class Switch:
         """Get Ansible network o`s from hosts file"""
         return self.getHostConfig(host).get("ansible_network_os", "")
 
-    def _getFacts(self, hosts=None, subitem=""):
+    def getFacts(self, hosts=None, subitem=""):
         """Get Facts for RAW plugin"""
         self.config = getGitConfig()
         out = {}

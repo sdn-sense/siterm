@@ -39,7 +39,7 @@ class TracerouteNet(BaseDebugAction):
 
     def applyConfig(self, raiseExc=True, hosts=None, subitem=""):
         """Apply yaml config on Switch (issue Traceroute Request)"""
-        ansOut, failures = self.switch.plugin._applyNewConfig(hosts, subitem, templateName="traceroute.yaml")
+        ansOut, failures = self.switch.plugin.applyNewConfig(hosts, subitem, templateName="traceroute.yaml")
         if not ansOut:
             self.logMessage("Ansible output is empty for traceroute request")
             return
@@ -69,8 +69,8 @@ class TracerouteNet(BaseDebugAction):
     def main(self):
         """Main TracerouteNet work. Run Traceroute on switches."""
         swname = self.requestdict["hostname"]
-        inventory = self.switch.plugin._getInventoryInfo([swname])
-        self.switch.plugin._writeInventoryInfo(inventory, "_debug")
+        inventory = self.switch.plugin.getInventoryInfo([swname])
+        self.switch.plugin.writeInventoryInfo(inventory, "_debug")
         curActiveConf = self.switch.plugin.getHostConfig(swname)
         # Pop out configuration (for configuring devices)
         curActiveConf.pop("interface", None)
@@ -82,7 +82,7 @@ class TracerouteNet(BaseDebugAction):
         curActiveConf["traceroute"] = self._getTracerouteTemplate()
         # Write curActiveConf to single apply dir
         self.logMessage(f"Execute Traceroute Request for {swname}. Full request: {self.requestdict}")
-        self.switch.plugin._writeHostConfig(swname, curActiveConf, "_debug")
+        self.switch.plugin.writeHostConfig(swname, curActiveConf, "_debug")
         try:
             self.applyConfig(True, [swname], "_debug")
             self.logMessage(f"Traceroute Request was successful for {swname}.")

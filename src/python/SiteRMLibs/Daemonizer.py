@@ -392,7 +392,8 @@ class Daemon(DBBackend):
     def daemonize(self):
         """do the UNIX double-fork magic, see Stevens' "Advanced Programming in
         the UNIX Environment" for details (ISBN 0201563177)
-        http://www.erlenstar.demon.co.uk/unix/faq_2.html#SEC16."""
+        http://www.erlenstar.demon.co.uk/unix/faq_2.html#SEC16.
+        """
         try:
             pid = os.fork()
             if pid > 0:
@@ -405,7 +406,7 @@ class Daemon(DBBackend):
         # decouple from parent environment
         os.chdir("/")
         os.setsid()
-        os.umask(0)
+        os.umask(0)  # skipcq: PY-S6008
 
         # do second fork
         try:

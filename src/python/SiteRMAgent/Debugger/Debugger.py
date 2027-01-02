@@ -40,7 +40,7 @@ def getAllIps():
     """Get all visible IPs of this host."""
     result = {}
     try:
-        output = subprocess.check_output(["ip", "-o", "addr"], encoding="utf-8")
+        output = subprocess.check_output(["ip", "-o", "addr"], encoding="utf-8")  # skipcq: BAN-B607
     except FileNotFoundError:
         for iface, addresses in psutil.net_if_addrs().items():
             for addr in addresses:

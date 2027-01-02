@@ -39,7 +39,8 @@ def getValFromConfig(config, switch, port, key):
 def dictCompare(inDict, oldDict, key1):
     """Compare dict and set any remaining items
     from current ansible yaml as absent in new one if
-    it's status is present"""
+    it's status is present
+    """
     # If equal - return
     if inDict == oldDict:
         return

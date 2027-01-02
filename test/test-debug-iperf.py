@@ -29,7 +29,7 @@ def debugActions(cls):
         "sitename": "",
         "hostname": "undefined",
         "onetime": "True",
-        "ip": "0.0.0.0",
+        "ip": "0.0.0.0",  # skipcq: BAN-B104
         "port": "12345",
         "time": "300",
     }  # Random between high ones

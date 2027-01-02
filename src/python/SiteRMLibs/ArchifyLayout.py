@@ -157,6 +157,7 @@ class _Layout:
         channels = {}
 
         def add(channel, idx, field, start, end):
+            """Add a horizontal segment of route idx to a channel."""
             width = self.routes[idx]["width"]
             # Rightward runs leaving further right go higher, leftward runs leaving further left go higher: no crossings at the source.
             key = (0, -start if end > start else start)

@@ -511,7 +511,8 @@ class PromOut:
         SiteFE.BGPMonitoring.bgpmon against every switch with an active
         BGP delta. Each row's output is the normalized
         {"vrf", "afi_checked", "peers": [...]} schema (see
-        docs/plans/bgp-monitoring.md in this repo)."""
+        docs/plans/bgp-monitoring.md in this repo).
+        """
         bgpData = self.dbI.get("bgpmon")
         if not bgpData:
             return
@@ -771,7 +772,6 @@ class PromOut:
         registry = self.__cleanRegistry()
         self.__getServiceStates(registry)
         data = generate_latest(registry)
-        del registry  # Explicit dereference of Collector Registry
         fname = os.path.join(self.snmpdir, "snmpinfo.txt")
         self.diragent.dumpFileContent(fname, data)
 

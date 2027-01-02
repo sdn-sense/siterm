@@ -72,9 +72,8 @@ def getConfigParams(config, switch, cls=None):
     ports = []
     vlanRange = ""
     portsIgnore = []
-    if config.has_option(switch, "allports") and config.get(switch, "allports"):
-        if switch in cls.switches["output"]:
-            ports = cls.plugin.getports(cls.switches["output"][switch])
+    if config.has_option(switch, "allports") and config.get(switch, "allports") and switch in cls.switches["output"]:
+        ports = cls.plugin.getports(cls.switches["output"][switch])
     if config.has_option(switch, "ports"):
         ports = list(set(list(ports) + list(config.get(switch, "ports").keys())))
     if config.has_option(switch, "vlan_range_list"):

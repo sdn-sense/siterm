@@ -22,10 +22,9 @@ class QualityOfService:
         """Check if QoS is enabled for this port"""
         # First check if this is enabled (either at port level, or globally at switch)
         hostratelimit = self.getConfigValue(host, "rate_limit")
-        if hostratelimit != "":
-            if not bool(hostratelimit):
-                self.logger.debug(f"QoS is not enabled at switch level for {host}. ")
-                return False
+        if hostratelimit != "" and not bool(hostratelimit):
+            self.logger.debug(f"QoS is not enabled at switch level for {host}. ")
+            return False
         portratelimit = portData.get("rate_limit", "NOTSET")
         if portratelimit == "NOTSET":
             # If not set, and switch level is set to true, then we assume it is enabled
