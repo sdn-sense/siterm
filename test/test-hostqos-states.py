@@ -23,8 +23,8 @@ fixtures = importlib.import_module("test-hostqos")
 
 # pylint: disable=wrong-import-position,wrong-import-order
 from SiteFE.Intents.hostqos import withoutStates
-from SiteRMLibs.CustomExceptions import OverlapException
-from SiteRMLibs.DBModels import REGISTRY, Base
+from SiteRMLibs.CustomExceptions import OverlapException  # skipcq: FLK-E402
+from SiteRMLibs.DBModels import REGISTRY, Base  # skipcq: FLK-E402
 
 # test-hostqos imports snmpmon under a mocked easysnmp and leaves it out of sys.modules.
 SNMPMON = fixtures.ActiveWrapper.__init__.__globals__
@@ -65,6 +65,7 @@ class StatesTest(unittest.TestCase):
     """recordDeltaStates roll-up of host QoS classes."""
 
     def setUp(self):
+        """Create the deltatimestates table and a PolicyService over the fixture hosts."""
         self.dbI = fixtures.dbinterface()
         Base.metadata.create_all(self.dbI.db.engine, tables=[REGISTRY["deltatimestates"].__table__])
         self.pol = fixtures.policy(fixtures.siteState().hosts, self.dbI)
@@ -123,6 +124,7 @@ class RoundtripTest(unittest.TestCase):
     """Stored classes and the model LookUpService writes from them must parse back unchanged."""
 
     def setUp(self):
+        """Freeze the ConflictChecker clock at NOW."""
         patch = mock.patch("SiteFE.PolicyService.deltachecks.getUTCnow", return_value=NOW)
         patch.start()
         self.addCleanup(patch.stop)
@@ -166,6 +168,7 @@ class RawClassTest(unittest.TestCase):
     """ConflictChecker on host QoS classes from raw (SENSE-O) deltas."""
 
     def setUp(self):
+        """Freeze the ConflictChecker clock at NOW and load the fixture hosts."""
         patch = mock.patch("SiteFE.PolicyService.deltachecks.getUTCnow", return_value=NOW)
         patch.start()
         self.addCleanup(patch.stop)

@@ -376,6 +376,7 @@ class ModelErrorTypeTest(unittest.TestCase):
     """Model and delta errors raise specific SiteRM exceptions that the targeted except clauses do not swallow."""
 
     def setUp(self):
+        """PolicyService stub and a port with two isAlias peers."""
         self.pol = _policy()
         self.graph = Graph()
         self.port = URIRef(f"{SITE}:sw1:port+1")

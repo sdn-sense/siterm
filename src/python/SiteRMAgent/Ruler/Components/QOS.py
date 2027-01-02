@@ -457,7 +457,8 @@ class QOS:  # pylint: disable=too-many-public-methods,too-many-instance-attribut
 
     def _nicDefault(self, intf):
         """Return the default commit of a block on NIC intf: reserve, VLAN commits and commits of its classes on other devices.
-        Frames leaving through a VLAN device also pass the NIC qdisc, so their floors must not be taken by NIC classes."""
+        Frames leaving through a VLAN device also pass the NIC qdisc, so their floors must not be taken by NIC classes.
+        """
         params = self.params[intf]
         other = sum(cls["commit"] for cls in self.hostQoS.get(intf, []) if cls.get("device", intf) != intf and not cls.get("skip"))
         return params["intf_reserve"] + params.get("vlan_commit", 0) + other
@@ -472,7 +473,8 @@ class QOS:  # pylint: disable=too-many-public-methods,too-many-instance-attribut
 
     def addHostQoSBlocks(self, tmpFD):
         """Write one FireQOS block per device and direction for host QoS classes that did not go into an L3 block.
-        Classes leaving through a VLAN device are shaped on that device, where frames are not yet 802.1Q-tagged."""
+        Classes leaving through a VLAN device are shaped on that device, where frames are not yet 802.1Q-tagged.
+        """
         direction = self._shapingDirection()
         for intf, classes in self.hostQoS.items():
             params = self.params[intf]

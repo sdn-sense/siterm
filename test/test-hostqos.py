@@ -1,4 +1,5 @@
-# pylint: disable=line-too-long,protected-access,too-many-public-methods,too-many-arguments,too-many-positional-arguments,too-few-public-methods,ungrouped-imports,attribute-defined-outside-init,consider-using-with,too-many-lines
+# pylint: disable=line-too-long,protected-access,too-many-public-methods,too-many-arguments,too-many-positional-arguments
+# pylint: disable=too-few-public-methods,ungrouped-imports,attribute-defined-outside-init,consider-using-with,too-many-lines
 """Unit tests for host QoS: models, placement and shares, resolver, delta, REST dispatch, PolicyService parsing and states, ConflictChecker and the model.
 
 Self-contained: in-memory SQLite, fake site state and PolicyService. No SiteFE instance required.
@@ -35,15 +36,15 @@ os.environ["DATABASE_URL"] = "sqlite://"
 
 # pylint: disable=wrong-import-position
 from SiteFE.Intents.delta import MRS, NML, buildHostQoSDelta
-from SiteFE.Intents.hostqos import hostShares, resolveHostQoS
-from SiteFE.Intents.models import (
+from SiteFE.Intents.hostqos import hostShares, resolveHostQoS  # skipcq: FLK-E402
+from SiteFE.Intents.models import (  # skipcq: FLK-E402
     HostQoSIntent,
     Intent,
     IntentError,
     intentSchema,
     parseIntent,
 )
-from SiteFE.Intents.network import (
+from SiteFE.Intents.network import (  # skipcq: FLK-E402
     NO_END,
     SiteState,
     activeClasses,
@@ -55,11 +56,11 @@ from SiteFE.Intents.network import (
     usedBandwidth,
     withoutConnection,
 )
-from SiteFE.Intents.resolver import _Facts
-from SiteFE.PolicyService.stateMachine import StateMachine
-from SiteRMLibs.CustomExceptions import OverlapException
-from SiteRMLibs.DBBackend import dbinterface
-from SiteRMLibs.DBModels import REGISTRY, Base
+from SiteFE.Intents.resolver import _Facts  # skipcq: FLK-E402
+from SiteFE.PolicyService.stateMachine import StateMachine  # skipcq: FLK-E402
+from SiteRMLibs.CustomExceptions import OverlapException  # skipcq: FLK-E402
+from SiteRMLibs.DBBackend import dbinterface  # skipcq: FLK-E402
+from SiteRMLibs.DBModels import REGISTRY, Base  # skipcq: FLK-E402
 
 SITE = "T0_TEST"
 NOW = 1798000000
@@ -109,7 +110,8 @@ def _host(intfs, noqos=False, updated=NOW, declared=None, l3ranges=None):
 
 def siteState(active=None):
     """Five hosts: dtn1 100G and dtn2 40G declare namespace range 2001:db8:20:1::/64 and one /128 each of 2001:db8:80::/64 (one pod per host);
-    dtn3 declares 2001:db8:30::/64 on two NICs; dtn4 noqos; dtn5 stale. dtn1 also has an undeclared NIC address (2001:db8:70::10) and a SENSE L3 range."""
+    dtn3 declares 2001:db8:30::/64 on two NICs; dtn4 noqos; dtn5 stale. dtn1 also has an undeclared NIC address (2001:db8:70::10) and a SENSE L3 range.
+    """
     hosts = {
         "dtn1": _host(
             {"enp1": (100000, ["2001:db8:10:1::10/64", "2001:db8:70::10/64", "fe80::1/64"])},
@@ -298,6 +300,7 @@ class QoSStatsTest(unittest.TestCase):
     """PUT and GET /frontend/qosstats: latest counters per host, kept as a file next to hostinfo."""
 
     def setUp(self):
+        """Create a hosts table with dtn1 and dtn2 whose hostinfo files live in a temp directory."""
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dbI = dbinterface()
@@ -374,6 +377,7 @@ class CapacityTest(unittest.TestCase):
     """Host QoS commits count wherever NIC bandwidth is accounted."""
 
     def setUp(self):
+        """Site state with a host QoS reservation and a VLAN connection."""
         self.state = siteState({**hostqosEntry(["2001:db8:20:1::/64"], 30000, 60000), **vlanConn(mbps=10000, ip="2001:db8:99::1/64")})
 
     def test_used_bandwidth(self):
@@ -391,7 +395,7 @@ class CapacityTest(unittest.TestCase):
 
     def test_model_port_capacity(self):
         """LookUpService lowers the host port's reservable and available capacity by its host QoS share."""
-        node = NodeWriter.__new__(NodeWriter)
+        node = NodeWriter.__new__(NodeWriter)  # skipcq: PYL-E1120
         node.prefixes, node.newGraph, node._addedTriples, node.logger, node.sitename = dict(PREFIXES), Graph(), set(), mock.Mock(), SITE
         node.switch = SimpleNamespace(getSystemValidPortName=lambda port: port)
         node.hostQoSShares = {("dtn1", "enp1"): 21400}
@@ -409,6 +413,7 @@ class DeclaredRangeTest(unittest.TestCase):
     """Only qos.hostqos_interfaces ranges allow a booking; each host shapes the overlap of the booked and its declared range."""
 
     def setUp(self):
+        """Fresh site state."""
         self.state = siteState()
 
     def test_undeclared_ranges_not_found(self):
@@ -461,6 +466,7 @@ class PlacementTest(unittest.TestCase):
     """Which NICs carry a prefix and how a class is split."""
 
     def setUp(self):
+        """Fresh site state."""
         self.state = siteState()
 
     def test_hosts(self):
@@ -599,7 +605,8 @@ class ResolverTest(unittest.TestCase):
 class DeltaTest(unittest.TestCase):
     """buildHostQoSDelta triples."""
 
-    def graph(self, body, uid="u1"):
+    @staticmethod
+    def graph(body, uid="u1"):
         """Resolve, build and parse the delta."""
         state = siteState()
         ntriples, uris = buildHostQoSDelta(state, resolve(state, body), uid)
@@ -659,9 +666,10 @@ class RestTest(unittest.TestCase):
     """POST, GET, DELETE and PATCH of host QoS intents through SiteFE.REST.Intent."""
 
     def setUp(self):
+        """Create the intent tables and stub the site state, readiness, clock and PolicyService."""
         self.dbI = dbinterface()
         Base.metadata.create_all(self.dbI.db.engine, tables=[REGISTRY[name].__table__ for name in TABLES])
-        self.dbI.insert("models", [{"uid": "m1", "insertdate": 1, "fileloc": "/tmp/m1"}])
+        self.dbI.insert("models", [{"uid": "m1", "insertdate": 1, "fileloc": "models/m1"}])
         self.state = siteState()
         self.sent = []
         patches = [
@@ -695,7 +703,8 @@ class RestTest(unittest.TestCase):
         """POST /intents."""
         return self.call(IntentAPI.submitIntent, perm, request=FakeRequest(obj), dry_run=dry_run, idempotencyKey=None)
 
-    def body(self):
+    @staticmethod
+    def body():
         """A booked site-scope request with a schedule."""
         return qosIntent([qclass("atlas", ["2001:db8:20:1::/64"], 30000, 60000)], schedule=SCHEDULE)
 
@@ -936,24 +945,29 @@ class RestTest(unittest.TestCase):
         IntentAPI._submitToPolicyService.side_effect = self._slowPolicy
 
         async def later(handler, kwargs):
+            """Run handler, waiting first until the earlier call holds the row when inFlight is set."""
             while inFlight and self.dbI.get("intents")[-1]["state"] != "submitting":
                 await asyncio.sleep(0.001)
             return await handler(sitename=SITE, deps=self.deps(ADMIN), _forbid=None, **kwargs)
 
         async def run():
+            """Run both calls concurrently."""
             return await asyncio.gather(first[0](sitename=SITE, deps=self.deps(ADMIN), _forbid=None, **first[1]), later(*second))
 
         return asyncio.run(run())
 
-    def patchCall(self, rec, obj, etag=None):
+    @staticmethod
+    def patchCall(rec, obj, etag=None):
         """(patchIntent, kwargs) for concurrently."""
         return IntentAPI.patchIntent, {"request": FakeRequest(obj, ctype="application/merge-patch+json"), "intent_id": rec["id"], "ifMatch": etag or f'"{rec["id"]}-1"', "dry_run": False}
 
-    def deleteCall(self, rec):
+    @staticmethod
+    def deleteCall(rec):
         """(deleteIntent, kwargs) for concurrently."""
         return IntentAPI.deleteIntent, {"request": FakeRequest(), "intent_id": rec["id"]}
 
-    def slug(self, resp):
+    @staticmethod
+    def slug(resp):
         """Problem type slug of a response."""
         return json.loads(resp.body)["type"].rsplit("/", 1)[-1]
 
@@ -1064,7 +1078,7 @@ class ModelWriter(DeltaInfo, RDFHelper):
 
 def writer(output):
     """ModelWriter with an empty graph and the given activeDeltas output."""
-    out = ModelWriter.__new__(ModelWriter)
+    out = ModelWriter.__new__(ModelWriter)  # skipcq: PYL-E1120
     out.prefixes, out.newGraph, out._addedTriples, out.logger = dict(PREFIXES), Graph(), set(), mock.Mock()
     out.activeDeltas = {"output": output}
     return out
@@ -1182,6 +1196,7 @@ class StateRecordTest(unittest.TestCase):
     """recordDeltaStates for host QoS reports."""
 
     def setUp(self):
+        """Create the deltatimestates table and a PolicyService over the fixture hosts."""
         self.dbI = dbinterface()
         Base.metadata.create_all(self.dbI.db.engine, tables=[REGISTRY["deltatimestates"].__table__])
         self.pol = policy(siteState().hosts, self.dbI)
@@ -1228,6 +1243,7 @@ class ConflictTest(unittest.TestCase):
     """ConflictChecker for host QoS deltas."""
 
     def setUp(self):
+        """Build a ConflictChecker without running its constructor."""
         self.checker = ConflictChecker.__new__(ConflictChecker)
         self.checker.logger, self.checker.newid, self.checker.oldid, self.checker.checkmethod = mock.Mock(), "", "", ""
         self.cls = SimpleNamespace(hosts=siteState().hosts, prefixes={"site": PREFIX})

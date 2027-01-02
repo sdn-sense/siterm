@@ -1,4 +1,5 @@
-# pylint: disable=line-too-long,protected-access,too-few-public-methods,attribute-defined-outside-init,super-init-not-called,too-many-instance-attributes,too-many-arguments,too-many-positional-arguments,consider-using-with
+# pylint: disable=line-too-long,protected-access,too-few-public-methods,attribute-defined-outside-init
+# pylint: disable=super-init-not-called,too-many-instance-attributes,too-many-arguments,too-many-positional-arguments,consider-using-with
 """Unit tests for the Agent side of host QoS: FireQOS classes, merged blocks, budget, state reports and rollback.
 
 No FireQOS, no Frontend: the Frontend answer, config and commands are faked.
@@ -368,7 +369,8 @@ class DeviceTest(unittest.TestCase):
         self.assertIn("interface46 enp1 enp1-output output rate 100000mbit balanced\n  # hostqos " + U1, text)
         self.assertIn("interface46 sensexrd1 sensexrd1-output output rate 100000mbit balanced\n  # hostqos " + U2, text)
         self.assertIn(
-            "  class hq0 commit 5000mbit max 100000mbit\n    match6 src 2001:db8:20:1::/80\n  # Default - all remaining traffic gets mapped to default class\n  class default commit 1000mbit max 100000mbit\n",
+            "  class hq0 commit 5000mbit max 100000mbit\n    match6 src 2001:db8:20:1::/80"
+            "\n  # Default - all remaining traffic gets mapped to default class\n  class default commit 1000mbit max 100000mbit\n",
             text,
         )
         self.assertEqual(ruler.params["enp1"]["intf_max"], 100000 - 1000 - 8000 - 5000)
@@ -451,6 +453,7 @@ class ApplyTest(unittest.TestCase):
     """startqos install, rollback and state reports."""
 
     def setUp(self):
+        """Point FireQOS at a temp config and record the commands it would run."""
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.conf = os.path.join(self.tmp.name, "fireqos.conf")
@@ -471,7 +474,8 @@ class ApplyTest(unittest.TestCase):
             raise FailedInterfaceCommand("fireqos: syntax error")
         return True
 
-    def posts(self, ruler):
+    @staticmethod
+    def posts(ruler):
         """Return the timestates payloads posted."""
         return [call.kwargs["data"] for call in ruler.requestHandler.makeHttpCall.call_args_list]
 
@@ -508,7 +512,8 @@ class ApplyTest(unittest.TestCase):
         ruler.startqos()
         self.assertEqual([post["uuidstate"] for post in self.posts(ruler)], ["activate-error", "activate-error"])
 
-    def unchanged(self, active):
+    @staticmethod
+    def unchanged(active):
         """Install the rules, then run startqos again with FireQOS active or not; return the ruler, the second new file and the restartQos mock."""
         FakeRuler([share()]).startqos()
         ruler = FakeRuler([share(state="activated")])
@@ -582,6 +587,7 @@ class StatsTest(unittest.TestCase):
     """FireQOS class counters read from the FireQOS state files and tc, and uploaded to the Frontend."""
 
     def setUp(self):
+        """Write FireQOS state files to a temp directory and record the commands run."""
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         with open(os.path.join(self.tmp.name, "enp1-output.conf"), "w", encoding="utf-8") as fd:
